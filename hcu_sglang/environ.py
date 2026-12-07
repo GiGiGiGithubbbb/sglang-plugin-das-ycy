@@ -55,6 +55,9 @@ def apply_qwen36_serve_defaults() -> None:
 
 
 _ENV_SPECS: dict[str, tuple[type, Any]] = {
+    "SGLANG_OPT_USE_MINIMAX_ROUTER_GEMV": (EnvBool, False),
+    "SGLANG_MINIMAX_ROUTER_GEMV_BLOCK_K": (EnvInt, 256),
+    "SGLANG_MINIMAX_ROUTER_GEMV_NUM_WARPS": (EnvInt, 4),
     "SGLANG_OPT_USE_EAGLE3_LM_HEAD_TOP1": (EnvBool, False),
     "SGLANG_MINIMAX_ACCEPT_TRACE_DIR": (EnvStr, None),
     "SGLANG_MINIMAX_ACCEPT_TRACE_FULL_DRAFT_ARGMAX": (EnvBool, False),

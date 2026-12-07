@@ -131,6 +131,9 @@ def register() -> None:
     l2norm.register()
     from hcu_sglang.layers.moe import routing
     routing.register_hooks()
+    from hcu_sglang.layers.moe import minimax_router_gemv_hooks
+
+    minimax_router_gemv_hooks.register_hooks()
     from hcu_sglang.eplb import integration as load_aware_integration
     load_aware_integration.register_hooks()
     from hcu_sglang.eplb import placement

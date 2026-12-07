@@ -140,6 +140,8 @@ MiniMax-M3 Channel-FP8、EAGLE3 和长 prefill 专项路径。除注明默认开
 
 | 名称 | 类型 / 默认 | 行为与支持条件 |
 |---|---|---|
+| `SGLANG_OPT_USE_EAGLE3_LM_HEAD_TOP1` | bool / false | 启用 MiniMax EAGLE3 direct Top-1、Graph字段和worker路径 |
+| `SGLANG_OPT_USE_MINIMAX_MULTI_Q_VERIFY_SCORE` | bool / false | target-verify复用同请求的多query score tile |
 | `SGLANG_ENABLE_M3_GFX938_VERIFY_SHARED_KV` | bool / true | gfx938、topk1、page64/128、FP8 KV的MiniMax GQA16 target-verify使用grouped split-KV；关闭或不满足条件时保留当前有效baseline |
 | `SGLANG_ENABLE_M3_STACK1_FP8_KV_STORE` | bool / true | 已准入的MiniMax target pool使用栈1静态scale FP8 KV融合写入；关闭时调用official pool writer |
 | `SGLANG_MINIMAX_GQA16_VERIFY_TARGET_PROGRAMS` | int / 128 | GQA16 grouped verify每批目标stage-1 program预算 |
@@ -448,3 +450,22 @@ residual。显式选择 LightOp、启用 AITER AllReduce + RMSNorm、遇到未�
 每个参与的 rank 在加载模型时分配一组双缓冲，
 默认最多处理 8192 行，暂存区合计占用 160 MiB，所有目标层共用。
 
+## MiniMax acceptance diagnostics
+
+`SGLANG_MINIMAX_ACCEPT_TRACE_DIR` is an opt-in, Graph-off diagnostic path. When set, the
+EAGLE verify boundary writes one JSONL file per rank/PID containing the draft
+tree, target proposal, `accept_lens`, `accept_index`, and sequence lengths. It
+is empty by default and must not be enabled for formal accuracy or performance. The files
+are diagnostic evidence only and are not a stable serving API.
+
+`SGLANG_MINIMAX_ACCEPT_TRACE_FULL_DRAFT_ARGMAX` additionally runs the original
+full draft LM head and writes its argmax beside the optimized FP8 Top-1 result.
+It is disabled by default, intended only for Graph-off diagnosis, and must not
+be enabled for formal performance.
+
+Both settings take effect at worker startup and must remain disabled during
+Graph capture/replay. After the first target/aux/draft/verify divergence is
+identified and an independent reproducer is saved, remove the diagnostic Hook,
+both environment registrations and their tests in a separate change, then rerun
+CPU, combined-loader and changed-input Graph checks. See the
+development record in `docs/hcu-sglang-development.md`.

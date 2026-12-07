@@ -89,6 +89,9 @@ SAFE_AROUND_PAIRS: dict[str, str] = {
         "dsv41 multimodal EPD gate (model_type == deepseek_v41 and supports_mm_embed) "
         "and GLM/NextN InterleaveCPStrategy slimming gate (prepare_cp_inputs is None "
         "and non-multimodal) are mutually exclusive; both miss-cases delegate to original",
+    "sglang.srt.speculative.eagle_worker_v2.EagleDraftWorker.draft_forward":
+        "the MiniMax direct-Top1 wrapper delegates while disabled; when enabled, "
+        "speculative VP does not register its draft_forward wrapper",
 }
 
 # Target -> exception type name that made it unresolvable, in encounter order.

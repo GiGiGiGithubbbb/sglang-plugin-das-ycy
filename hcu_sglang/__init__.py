@@ -118,6 +118,12 @@ def register() -> None:
     from hcu_sglang.layers.attention import minimax_fp8_kv_store
 
     minimax_fp8_kv_store.register_hooks()
+    from hcu_sglang.layers.attention import minimax_eagle_top1
+
+    minimax_eagle_top1.register_hooks()
+    from hcu_sglang.layers.attention import minimax_multi_q_verify
+
+    minimax_multi_q_verify.register_hooks()
     from hcu_sglang.layers.attention import minimax_sparse_backend_compat
 
     minimax_sparse_backend_compat.register_hooks()

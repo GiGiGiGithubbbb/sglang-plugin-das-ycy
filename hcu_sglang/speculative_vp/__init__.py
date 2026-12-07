@@ -45,12 +45,18 @@ def register_hooks():
     from sglang.srt.plugins.hook_registry import HookRegistry, HookType
     from hcu_sglang.speculative_vp import config, logits
 
-    for target, hook, kind in (
+    hooks = [
         ("sglang.srt.server_args.ServerArgs.add_cli_args", config.after_add_cli_args, HookType.AFTER),
         ("sglang.srt.server_args.ServerArgs.from_cli_args", config.before_from_cli_args, HookType.BEFORE),
         ("sglang.srt.layers.logits_processor.LogitsMetadata.from_forward_batch", logits.after_metadata, HookType.AFTER),
         ("sglang.srt.layers.logits_processor.LogitsProcessor.forward", logits.around_forward, HookType.AROUND),
         ("sglang.srt.speculative.eagle_worker_v2.EagleDraftWorker.init_lm_head", around_init_lm_head, HookType.AROUND),
-        ("sglang.srt.speculative.eagle_worker_v2.EagleDraftWorker.draft_forward", around_draft_forward, HookType.AROUND),
-    ):
+    ]
+    from hcu_sglang.layers.attention.minimax_eagle_top1 import enabled as top1_enabled
+
+    if not top1_enabled():
+        hooks.append(
+            ("sglang.srt.speculative.eagle_worker_v2.EagleDraftWorker.draft_forward", around_draft_forward, HookType.AROUND)
+        )
+    for target, hook, kind in hooks:
         HookRegistry.register(target, hook, kind)

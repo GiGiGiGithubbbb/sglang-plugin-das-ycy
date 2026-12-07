@@ -48,6 +48,7 @@ class PublicCpAndForwardMetadataTests(unittest.TestCase):
             self.assertFalse(C.C.is_cp_active(batch))
         strategy.can_apply.assert_not_called()
         with patch.dict(os.environ, {'SGLANG_ENABLE_CP_V2': 'true'}), \
+             patch.object(C.C, 'get_parallel', return_value=S(attn_cp_size=2)), \
              patch.object(C.C, 'get_cp_strategy', return_value=strategy):
             self.assertTrue(C.C.is_cp_active(batch))
 
@@ -57,6 +58,7 @@ class PublicCpAndForwardMetadataTests(unittest.TestCase):
         strategy = Mock(spec=C.C.ZigzagCPStrategy)
         strategy.can_apply.return_value = True
         with patch.dict(os.environ, {'SGLANG_ENABLE_CP_V2': 'true'}), \
+             patch.object(C.C, 'get_parallel', return_value=S(attn_cp_size=2)), \
              patch.object(C.C, 'get_cp_strategy', return_value=strategy):
             self.assertFalse(C.C.is_cp_active(batch))
         strategy.can_apply.assert_not_called()

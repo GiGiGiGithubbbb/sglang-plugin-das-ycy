@@ -62,6 +62,7 @@
     "sglang.kernels.ops.attention.flash_attention.flash_attn_with_kvcache",
     "sglang.kernels.ops.attention.minimax_sparse.decode.flash_with_topk_idx._decode_score_kernel",
     "sglang.kernels.ops.attention.minimax_sparse.decode.topk_sparse.flash_decode_with_gqa_share_sparse",
+    "sglang.kernels.ops.attention.minimax_sparse.prefill.flash_with_topk_idx.flash_prefill_with_topk_index",
     "sglang.kernels.ops.attention.minimax_sparse.prefill.topk_sparse.flash_prefill_with_gqa_share_sparse",
     "sglang.kernels.ops.diffusion.rope.qknorm_rope_jit.can_use_fused_inplace_qknorm_rope",
     "sglang.kernels.ops.gemm.bf16_fp32._linear_bf16_fp32_cublas",

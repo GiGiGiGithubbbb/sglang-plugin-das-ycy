@@ -127,6 +127,9 @@ def register() -> None:
     from hcu_sglang.layers.attention import minimax_sparse_backend_compat
 
     minimax_sparse_backend_compat.register_hooks()
+    from hcu_sglang.layers.attention import minimax_prefill_indexer_hooks
+
+    minimax_prefill_indexer_hooks.register_hooks()
     gdn_backend.register()
     from hcu_sglang.layers.attention.linear import kda_backend
     kda_backend.register_hooks()

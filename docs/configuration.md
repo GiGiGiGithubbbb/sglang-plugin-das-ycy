@@ -157,6 +157,13 @@ MiniMax-M3 Channel-FP8、EAGLE3 和长 prefill 专项路径。除注明默认开
 | `SGLANG_M3_TRITON_FP8_P_SCALE` | float / 448.0 | FP8 attention概率量化scale |
 | `SGLANG_MINIMAX_PREFILL_MAIN_MAX_QH` | int / 128 | prefill主attention query-head tile上限；仅接受128或256 |
 | `SGLANG_MINIMAX_MTP_NUM_TOPK_CHUNKS` | int / unset | 显式覆盖MTP decode score分块数 |
+| `SGLANG_ENABLE_M3_GFX938_PREFILL_INDEXER` | bool / false | 与主FP8开关组合启用gfx938长prefill indexer |
+| `SGLANG_MINIMAX_PREFILL_SCORE_CONFIG` | str / empty | 可选显式score kernel配置，格式由实现严格校验 |
+| `SGLANG_MINIMAX_PREFILL_SCORE_CONFIG_MIN_K` | int / 131072 | 显式score配置的最小K长度 |
+| `SGLANG_MINIMAX_COMPACT_BLOCK_SCORE` | bool / true | 使用紧凑block-score布局 |
+| `SGLANG_MINIMAX_PREFILL_TOPK_BACKEND` | str / `triton` | prefill Top-K后端，只接受`triton`或`aiter` |
+| `SGLANG_MINIMAX_FUSE_AITER_TOPK_PREPARE` | bool / true | AITER Top-K时融合准备步骤 |
+| `SGLANG_MINIMAX_EMPTY_BLOCK_SCORE` | bool / true | 复用空block-score初始化优化 |
 | `SGLANG_OPT_USE_MINIMAX_FLASH_MLA_GFX938` | bool / false | gfx938、Q64/KV4/D128、page128、精确Top16、无sink/HiSparse的FlashMLA MSA128 prefill；支持BF16 Q/K/V，或BF16/FP8 Q配E4M3 K/V及标定scale。关闭或CPU输入保留当前有效baseline；显式启用后不支持的设备/形状报错。启动前设置，修改后需重启worker |
 | `SGLANG_OPT_USE_MINIMAX_QUERY_SHARDED_CP` | bool / false | MiniMax prefill zigzag CP：将主KV和index KV打包为一次gather，按prev/next segment构造本rank查询metadata；非CP输入保留当前effective original；CP输入要求开关开启且策略为zigzag，否则显式报错。启动前设置，修改后需重启worker |
 

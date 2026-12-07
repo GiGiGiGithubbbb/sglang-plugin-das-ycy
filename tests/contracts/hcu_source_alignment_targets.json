@@ -855,6 +855,7 @@
     "sglang.srt.models.minimax_m2.MiniMaxM2QKRMSNorm.forward",
     "sglang.srt.models.minimax_m2.MiniMaxM2RMSNormTP.__init__",
     "sglang.srt.models.minimax_m2.MiniMaxM2RMSNormTP.weight_loader",
+    "sglang.srt.models.minimax_m3.MiniMaxM3MoE._compute_router_logits",
     "sglang.srt.models.minimax_m3.MiniMaxM3SparseForCausalLM.load_weights",
     "sglang.srt.models.minimax_m3_vl.MiniMaxM3SparseForConditionalGeneration.load_weights",
     "sglang.srt.models.minimax_m3_vl.MiniMaxM3SparseForConditionalGeneration.set_eagle3_layers_to_capture",

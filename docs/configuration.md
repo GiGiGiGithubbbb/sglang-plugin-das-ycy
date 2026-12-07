@@ -140,6 +140,9 @@ MiniMax-M3 Channel-FP8、EAGLE3 和长 prefill 专项路径。除注明默认开
 
 | 名称 | 类型 / 默认 | 行为与支持条件 |
 |---|---|---|
+| `SGLANG_OPT_USE_MINIMAX_ROUTER_GEMV` | bool / false | gfx938、BF16 router、支持形状使用 MiniMax router GEMV |
+| `SGLANG_MINIMAX_ROUTER_GEMV_BLOCK_K` | int / 256 | router GEMV K 分块；Decode 配方使用1024 |
+| `SGLANG_MINIMAX_ROUTER_GEMV_NUM_WARPS` | int / 4 | router GEMV warps；Decode 配方使用1 |
 | `SGLANG_OPT_USE_EAGLE3_LM_HEAD_TOP1` | bool / false | 启用 MiniMax EAGLE3 direct Top-1、Graph字段和worker路径 |
 | `SGLANG_OPT_USE_MINIMAX_MULTI_Q_VERIFY_SCORE` | bool / false | target-verify复用同请求的多query score tile |
 | `SGLANG_ENABLE_M3_GFX938_VERIFY_SHARED_KV` | bool / true | gfx938、topk1、page64/128、FP8 KV的MiniMax GQA16 target-verify使用grouped split-KV；关闭或不满足条件时保留当前有效baseline |

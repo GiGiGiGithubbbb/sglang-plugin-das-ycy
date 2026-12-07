@@ -6866,3 +6866,14 @@ direct FP8 LM-head Top1、worker/Graph 输出字段和 multi-query scoring 成�
 验证范围：本批 L0 与定向 CPU 合同；GPU/变输入 Graph、整模精度及三轮性能需单独记录。迁入前的历史性能不视为新基点验收。正式上游 PR 在前置批次 squash 合入后，基于实际合入 SHA 整理。
 
 本批实际检查（nmz26，既有 `sglang_0.5.22_ycy_minimaxm3`，Python 3.12）：L0 通过；定向 CPU `Ran 7 tests in 9.765s; OK`。完整 unittest 在基础 release 与最终组合均为 332 项、5 errors、17 skips，错误名称一致，主要涉及隐藏 GPU/provider 导入。
+
+
+## 2026-12-07 MiniMax-M3 分批迁入：10-pd-draft
+
+仅 MiniMax-M3 VL、prefill 角色、EAGLE3、CP>1/attentionTP1/PP1 且无 attention DP 时调整 draft context，并复制共享词表到 TP1 draft。真实 PD KV/hidden 传输、router 与端到端性能未验证；IFB 不命中此角色条件。
+
+本批以 `release/sglang_v0.5.22` 为目标，基础 plugin SHA `1ac774818c7c9e5115ad6fbad24e27f6d1b72ece`；本地验证组合使用 official `baa9befa381511cd4d56f83980951e5a45fffc6d` 与同期 adapter。前置分支：`m3/09-prefill-sync-20261207`。由 hcu-plugin-dev Skill 整理，关闭路径保留当前有效 original。
+
+验证范围：本批 L0 与定向 CPU 合同；GPU/变输入 Graph、整模精度及三轮性能需单独记录。迁入前的历史性能不视为新基点验收。正式上游 PR 在前置批次 squash 合入后，基于实际合入 SHA 整理。
+
+本批实际检查（nmz26，既有 `sglang_0.5.22_ycy_minimaxm3`，Python 3.12）：L0 通过；定向 CPU `Ran 13 tests in 0.114s; OK`。完整 unittest 在基础 release 与最终组合均为 332 项、5 errors、17 skips，错误名称一致，主要涉及隐藏 GPU/provider 导入。

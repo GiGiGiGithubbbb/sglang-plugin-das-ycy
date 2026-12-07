@@ -119,6 +119,9 @@ def register() -> None:
     from hcu_sglang.layers.attention import minimax_eagle_top1
 
     minimax_eagle_top1.register_hooks()
+    from hcu_sglang import speculative_minimax_cp
+
+    speculative_minimax_cp.register_hooks()
     from hcu_sglang.layers.attention import minimax_multi_q_verify
 
     minimax_multi_q_verify.register_hooks()

@@ -264,7 +264,7 @@ def around_gemma_forward_cuda(original, self, x, residual=None, post_residual_ad
                 fused = fusion.try_fused_norm(self, x, residual)
                 if fused is not None:
                     return fused
-    return original(self, x, residual, post_residual_addition)
+    return around_gemma_forward_hip(original, self, x, residual, post_residual_addition)
 
 
 def register_hooks():
@@ -275,7 +275,7 @@ def register_hooks():
         around_gemma_forward_hip,
         HookType.AROUND,
     )
-    if qwen_rms_int8.enabled or qwen_rms_fp8.enabled:
+    if is_hcu() or qwen_rms_int8.enabled or qwen_rms_fp8.enabled:
         HookRegistry.register(
             "sglang.srt.layers.layernorm.GemmaRMSNorm.forward_cuda",
             around_gemma_forward_cuda,

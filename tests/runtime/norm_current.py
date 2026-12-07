@@ -137,6 +137,28 @@ class NormCurrentTests(unittest.TestCase):
         with patch.object(C, 'is_hcu', return_value=False):
             self.assertIs(C.around_gemma_forward_hip(original, layer, x), marker)
 
+    def test_gemma_hcu_route_covers_adapter_cuda_semantics(self):
+        with patch.object(HookRegistry, 'register') as register:
+            C.register_hooks()
+        targets = [call.args[0] for call in register.call_args_list]
+        self.assertIn(
+            'sglang.srt.layers.layernorm.GemmaRMSNorm.forward_hip', targets
+        )
+
+    def test_rms_hcu_route_covers_adapter_cuda_semantics(self):
+        with patch('sglang.srt.plugins.hook_registry.HookRegistry.register') as register:
+            Q.register_hooks()
+        targets = [call.args[0] for call in register.call_args_list]
+        self.assertIn(
+            'sglang.srt.layers.layernorm.RMSNorm.forward_hip', targets
+        )
+        self.assertIn(
+            'sglang.srt.layers.layernorm.RMSNorm.forward_cuda', targets
+        )
+        self.assertIn(
+            'sglang.srt.layers.layernorm.GemmaRMSNorm.forward_cuda', targets
+        )
+
 
 if __name__ == '__main__':
     unittest.main()

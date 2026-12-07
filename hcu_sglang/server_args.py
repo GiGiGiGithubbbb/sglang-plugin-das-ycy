@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from typing import get_args, get_type_hints
 
-from sglang.srt.arg_groups.arg_utils import field_names, is_record
+try:
+    from sglang.srt.arg_groups.arg_utils import field_names, is_record
+except ImportError:
+    from sglang.srt.arg_groups.arg_utils import is_record
+
+    def field_names(cls):
+        return frozenset(getattr(cls, "__annotations__", {}))
 from hcu_sglang.config import minimax_opt_enabled, hy3_sp_enabled, register_parallel_options
 from hcu_sglang.layers.quantization.registry import (
     QUANTIZATION_NAME,

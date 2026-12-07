@@ -45,11 +45,12 @@ def register_hooks() -> None:
         around_fallback_scaled_mm,
         HookType.AROUND,
     )
-    HookRegistry.register(
-        "sglang.srt.layers.layernorm.RMSNorm.forward_hip",
-        around_rms_norm_forward_hip,
-        HookType.AROUND,
-    )
+    for method in ("forward_hip", "forward_cuda"):
+        HookRegistry.register(
+            f"sglang.srt.layers.layernorm.RMSNorm.{method}",
+            around_rms_norm_forward_hip,
+            HookType.AROUND,
+        )
 
     from hcu_sglang.utils.detection import is_hcu
     if is_hcu():

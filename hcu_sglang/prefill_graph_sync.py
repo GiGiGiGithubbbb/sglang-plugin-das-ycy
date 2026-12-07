@@ -973,23 +973,7 @@ def exchange_sync_rows(
     local_row: N.torch.Tensor,
     group: N.torch.distributed.ProcessGroup,
 ) -> None:
-    """Fill ``global_flat`` with every rank's ``local_row`` in group-rank order,
-    like ``all_gather_single``. On gloo the all-gather is a ring of world_size - 1
-    serial hops; gather + broadcast is one hop plus a log-depth tree. At two
-    ranks the ring is the single hop, so it stays."""
-    world_size = N.torch.distributed.get_world_size(group)
-    if local_row.device.type != "cpu" or world_size <= 2:
-        N.all_gather_single(global_flat, local_row, group=group)
-        return
-    root = N.torch.distributed.get_global_rank(group, 0)
-    rows = global_flat.view(world_size, local_row.numel())
-    if N.torch.distributed.get_rank(group) == 0:
-        N.torch.distributed.gather(
-            local_row, gather_list=list(rows.unbind(0)), dst=root, group=group
-        )
-    else:
-        N.torch.distributed.gather(local_row, dst=root, group=group)
-    N.torch.distributed.broadcast(global_flat, src=root, group=group)
+    N.all_gather_single(global_flat, local_row, group=group)
 
 
 def _resolve_elastic_world_num_dp_ranks(

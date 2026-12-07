@@ -51,6 +51,14 @@ class PrefillSyncCpuTests(unittest.TestCase):
         self.assertIsInstance(obj,BASE[1]);self.assertEqual(obj._get_local_tensor('cpu').shape,(12,));self.assertEqual(obj._get_fallback_tensor('cpu')[-1].item(),0)
         obj.finalize_local();self.assertEqual(obj.global_cp_num_tokens,[4]);self.assertEqual(obj.tp0_info_cpu[0,11].item(),4)
 
+    def test_hcu_scheduler_sync_uses_stack1_all_gather_transport(self):
+        from hcu_sglang import prefill_graph_sync as O
+        group=object();global_flat=torch.empty(96,dtype=torch.int64);local_row=torch.empty(12,dtype=torch.int64)
+        with patch.object(O.N,'all_gather_single') as all_gather,patch.object(O.N.torch.distributed,'get_world_size',return_value=8),patch.object(O.N.torch.distributed,'get_global_rank',return_value=0),patch.object(O.N.torch.distributed,'get_rank',return_value=0),patch.object(O.N.torch.distributed,'gather') as gather,patch.object(O.N.torch.distributed,'broadcast') as broadcast:
+            O.exchange_sync_rows(global_flat,local_row,group)
+        all_gather.assert_called_once_with(global_flat,local_row,group=group)
+        gather.assert_not_called();broadcast.assert_not_called()
+
     def test_schedule_record_declares_cp_counts_for_copy_and_pickle(self):
         native={f.name for f in fields(BASE[2])};self.assertTrue(native<={f.name for f in fields(B.ScheduleBatch)})
         values={f.name:None for f in fields(B.ScheduleBatch) if f.default is MISSING and f.default_factory is MISSING};values['global_cp_num_tokens']=[4,0]

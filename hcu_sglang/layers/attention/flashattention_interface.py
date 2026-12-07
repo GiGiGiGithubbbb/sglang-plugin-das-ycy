@@ -131,6 +131,12 @@ def flash_attn_with_kvcache(
     # kernel then faults). The varlen entry takes the pool plus
     # block_table directly and handles both page layouts (pa_layout).
     if cu_seqlens_q is not None:
+        if is_native_fp8(k_cache.dtype) and q_descale is None:
+            if k_descale is None or v_descale is None:
+                raise RuntimeError(
+                    "HCU FP8 varlen prefix attention requires calibrated K/V descales"
+                )
+            q_descale = torch.ones_like(k_descale)
         if _layout_enabled():
             page_size = k_cache.shape[2]  # [NP, H, PS, D]
         else:

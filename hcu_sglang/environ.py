@@ -182,6 +182,8 @@ _ENV_SPECS: dict[str, tuple[type, Any]] = {
     'SGLANG_NSA_INDEX_Q_INT8': (EnvBool, False),
     'SGLANG_OPT_DSV41_BF16_INDEX_LOGITS': (EnvBool, False),
     'SGLANG_PREFILL_CP_MIN_TOKENS_PER_SEQUENCE': (EnvInt, 0),
+    'SGLANG_OPT_USE_MINIMAX_QUERY_SHARDED_CP': (EnvBool, False),
+    'SGLANG_OPT_USE_MINIMAX_FLASH_MLA_GFX938': (EnvBool, False),
 
     "SGLANG_DSV4_HCU_USE_BF16_FLASH_MLA": (EnvBool, True),
     "SGLANG_DSV41_HCU_INT8_INDEXER": (EnvBool, False),

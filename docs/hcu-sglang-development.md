@@ -6789,3 +6789,14 @@ MiniMax swiglu-oai 的 alpha/beta/clamp 与 channel-FP8 scale 成对接入 DeepE
 来源 AST 合同按原 Python 3.10/3.11 表示比较；Python 3.12+ 仅剔除新增的空 `type_params` 字段，非空泛型参数仍参与比较。原 source commit/blob/SHA256 与全部符号哈希保持不变。已确认 FP8 KV 两个符号在该归一化后与固定来源哈希一致。
 
 本批实际检查（nmz26，既有 `sglang_0.5.22_ycy_minimaxm3`，Python 3.12）：L0 通过；定向 CPU `Ran 34 tests in 0.532s; OK`。完整 unittest 在基础 release 与最终组合均为 332 项、5 errors、17 skips，错误名称一致，主要涉及隐藏 GPU/provider 导入。
+
+
+## 2026-12-07 MiniMax-M3 分批迁入：03-cp-prefill
+
+query-sharded zigzag CP 打包 KV gather 和查询 metadata；page128 的 gfx938 FlashMLA 为显式启用，依赖外部兼容 wheel。沿用上游 varlen 公共入口，补独立 Q descale，不引入被提前返回覆盖的重复分支。draft window 元数据与此 backend 成套交付。
+
+本批以 `release/sglang_v0.5.22` 为目标，基础 plugin SHA `1ac774818c7c9e5115ad6fbad24e27f6d1b72ece`；本地验证组合使用 official `baa9befa381511cd4d56f83980951e5a45fffc6d` 与同期 adapter。前置分支：`m3/02-fp8-ifb-20261207`。由 hcu-plugin-dev Skill 整理，关闭路径保留当前有效 original。
+
+验证范围：本批 L0 与定向 CPU 合同；GPU/变输入 Graph、整模精度及三轮性能需单独记录。迁入前的历史性能不视为新基点验收。正式上游 PR 在前置批次 squash 合入后，基于实际合入 SHA 整理。
+
+本批实际检查（nmz26，既有 `sglang_0.5.22_ycy_minimaxm3`，Python 3.12）：L0 通过；定向 CPU `Ran 17 tests in 0.033s; OK (skipped=1)`。完整 unittest 在基础 release 与最终组合均为 332 项、5 errors、17 skips，错误名称一致，主要涉及隐藏 GPU/provider 导入。

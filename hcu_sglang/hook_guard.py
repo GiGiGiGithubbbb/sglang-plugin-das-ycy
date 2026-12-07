@@ -85,6 +85,9 @@ SAFE_AROUND_PAIRS: dict[str, str] = {
     "sglang.srt.arg_groups.parallel_hook.handle_eplb_and_dispatch":
         "placement and integration each call original(server_args) first, then "
         "apply their own validation; neither can skip the other",
+    "sglang.srt.speculative.eagle_worker_v2.EagleDraftWorker.draft_forward":
+        "the MiniMax direct-Top1 wrapper delegates while disabled; when enabled, "
+        "speculative VP does not register its draft_forward wrapper",
 }
 
 # Target -> exception type name that made it unresolvable, in encounter order.

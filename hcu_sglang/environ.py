@@ -55,6 +55,10 @@ def apply_qwen36_serve_defaults() -> None:
 
 
 _ENV_SPECS: dict[str, tuple[type, Any]] = {
+    "SGLANG_OPT_USE_EAGLE3_LM_HEAD_TOP1": (EnvBool, False),
+    "SGLANG_MINIMAX_ACCEPT_TRACE_DIR": (EnvStr, None),
+    "SGLANG_MINIMAX_ACCEPT_TRACE_FULL_DRAFT_ARGMAX": (EnvBool, False),
+    "SGLANG_OPT_USE_MINIMAX_MULTI_Q_VERIFY_SCORE": (EnvBool, False),
     "SGLANG_ENABLE_M3_GFX938_VERIFY_SHARED_KV": (EnvBool, True),
     "SGLANG_ENABLE_M3_STACK1_FP8_KV_STORE": (EnvBool, True),
     "SGLANG_MINIMAX_GQA16_VERIFY_TARGET_PROGRAMS": (EnvInt, 128),

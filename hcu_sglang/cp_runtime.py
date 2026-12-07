@@ -99,7 +99,7 @@ def is_cp_active(forward_batch) -> bool:
         return False
 
     strategy = C.get_cp_strategy()
-    if strategy is None:
+    if strategy is None or C.get_parallel().attn_cp_size <= 1:
         return False
 
     input_ids = getattr(forward_batch, "input_ids", None)

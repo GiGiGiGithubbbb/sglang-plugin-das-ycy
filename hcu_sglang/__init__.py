@@ -256,6 +256,9 @@ def register() -> None:
     hunyuan.register_hooks()
     hunyuan_v4_hooks.register_hooks()
     glm4_moe.register_hooks()
+    from hcu_sglang.models import minimax_m3_fused_qkv
+
+    minimax_m3_fused_qkv.register_hooks()
     minimax_m2.register_hooks()
     from hcu_sglang.multimodal_gen import register_legacy
 

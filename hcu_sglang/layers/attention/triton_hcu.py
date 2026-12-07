@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 
 from hcu_sglang.compat.aiter import install_aiter_compat
@@ -11,6 +12,77 @@ install_aiter_compat()
 import sglang.srt.layers.attention.triton_backend as _upstream
 
 globals().update({name: value for name, value in vars(_upstream).items() if not name.startswith("__")})
+
+
+logger = logging.getLogger(__name__)
+
+
+def _minimax_verify_shared_page64(*args, **kwargs):
+    from hcu_sglang.layers.attention.minimax_verify_shared import (
+        verify_shared_kv_fwd,
+    )
+
+    kwargs.setdefault("page_size", 64)
+    return verify_shared_kv_fwd(*args, **kwargs)
+
+
+def _minimax_verify_shared_page128(*args, **kwargs):
+    from hcu_sglang.layers.attention.minimax_verify_shared import (
+        verify_shared_kv_fwd,
+    )
+
+    kwargs.setdefault("page_size", 128)
+    return verify_shared_kv_fwd(*args, **kwargs)
+
+
+def _enable_minimax_verify_shared(backend, model_runner):
+    from hcu_sglang.utils.detection import get_gcn_arch
+    from sglang.srt.environ import envs
+
+    architectures = (
+        getattr(model_runner.model_config.hf_config, "architectures", ()) or ()
+    )
+    is_minimax_m3 = any(
+        architecture
+        in (
+            "MiniMaxM3SparseForCausalLM",
+            "MiniMaxM3SparseForConditionalGeneration",
+        )
+        for architecture in architectures
+    )
+    enabled = bool(
+        envs.SGLANG_ENABLE_M3_GFX938_VERIFY_SHARED_KV.get()
+        and envs.SGLANG_ENABLE_SPLITKV_VERIFY.get()
+        and get_gcn_arch().startswith("gfx938")
+        and is_minimax_m3
+        and not backend.use_mla
+        and backend.topk == 1
+        and backend.page_size in (64, 128)
+        and backend.dcp_size == 1
+        and backend.num_head == 64
+        and backend.num_kv_head == 4
+        and model_runner.kv_cache_dtype == torch.float8_e4m3fn
+    )
+    backend._hcu_m3_verify_shared_kv = enabled
+    if enabled:
+        kv_write_pool = getattr(
+            backend.token_to_kv_pool, "main_pool", backend.token_to_kv_pool
+        )
+        kv_write_pool._hcu_m3_scaled_fp8_store = True
+        verify_fwd = (
+            _minimax_verify_shared_page64
+            if backend.page_size == 64
+            else _minimax_verify_shared_page128
+        )
+        backend.verify_shared_kv_fwd = torch.compiler.disable(verify_fwd)
+        backend.use_verify_shared_kv = True
+        logger.info(
+            "MiniMax-M3 gfx938 grouped target-verify enabled: Hq=%d Hkv=%d page=%d",
+            backend.num_head,
+            backend.num_kv_head,
+            backend.page_size,
+        )
+    return enabled
 
 
 
@@ -30,6 +102,9 @@ def after_init(result, backend, *args, **kwargs):
             backend.use_aiter_triton_extend_fwd = True
         except ImportError:
             pass
+    model_runner = args[0] if args else kwargs.get("model_runner")
+    if model_runner is not None:
+        _enable_minimax_verify_shared(backend, model_runner)
     return result
 
 

@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "source_commit": "2c841655fe7852cde42eaaff2c1d414cf4038df1",
+  "definitions": [
+    {
+      "source_path": "python/sglang/kernels/ops/attention/verify_mla.py",
+      "source_blob": "9d5feb2100ca15b34ecef059f35b8d9ecc1be7cf",
+      "source_sha256": "f0977b8acfce07f87475c4dcf1d68fe4c7f7d6e41e520e95995183861058293a",
+      "symbols": {
+        "VerifyMLA": "6f1941203be968dc50c73996b1d45c0ec51c8741578fdc7d4ed104ee441920d1",
+        "_active_splits": "377ed4ea47b4fcea33a6686e7e33cd3044ab510e84ed4592361c57523c3eb666",
+        "_get_vmla": "b1ac928795a110a4f5cdd299e3ff96f503ebea8292a1d9bc5da6673f17de4872",
+        "_verify_mla_combine_stage2": "8c646b55c636ef911b3b08799b3f7dfca7cb63238050a6804337aead1a1f3f7e",
+        "_verify_mla_prefix_stage1": "eb27863cd097d3e3d107ca190b7dcd9f521ab527e2ea9d14f38778b90d7d494d",
+        "block_config": "cd7a36bbee80a3ebf43af138790fc160423e3cc40c83275919267d4690a5e53a",
+        "can_handle": "409782885885d83b00787f6c45d8a959e0b73aea56aa59839f8ab6242b90ef5e",
+        "verify_shared_kv_fwd": "de81e297acd4a385c2638f2543c3d28a8e7424d9d2ec93eeff64fa071beb8122"
+      }
+    },
+    {
+      "source_path": "python/sglang/kernels/ops/attention/decode_attention.py",
+      "source_blob": "de72a850452ea969179ad83c365b82b6515cd3ba",
+      "source_sha256": "88ec6f721470dd4f9b0ac6c572fc499a71c55b422d0e7683ac62a2118f3b9a99",
+      "symbols": {
+        "_extract_kv_strides": "285e166f67d4a564aeff0abbe187fe46c60ec665ab9d08874e7ca534d01e145d"
+      }
+    }
+  ],
+  "target": "hcu_sglang/layers/attention/minimax_verify_shared.py"
+}

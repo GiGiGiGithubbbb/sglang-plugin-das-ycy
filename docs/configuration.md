@@ -140,7 +140,10 @@ MiniMax-M3 Channel-FP8、EAGLE3 和长 prefill 专项路径。除注明默认开
 
 | 名称 | 类型 / 默认 | 行为与支持条件 |
 |---|---|---|
+| `SGLANG_ENABLE_M3_GFX938_VERIFY_SHARED_KV` | bool / true | gfx938、topk1、page64/128、FP8 KV的MiniMax GQA16 target-verify使用grouped split-KV；关闭或不满足条件时保留当前有效baseline |
 | `SGLANG_ENABLE_M3_STACK1_FP8_KV_STORE` | bool / true | 已准入的MiniMax target pool使用栈1静态scale FP8 KV融合写入；关闭时调用official pool writer |
+| `SGLANG_MINIMAX_GQA16_VERIFY_TARGET_PROGRAMS` | int / 128 | GQA16 grouped verify每批目标stage-1 program预算 |
+| `SGLANG_MINIMAX_GQA16_VERIFY_MAX_SPLITS_MIN_BS` | int / 0 | 大于0时，batch达到该阈值使用最大split数；0保持按program预算自适应 |
 | `SGLANG_OPT_USE_MINIMAX_STACK1_FP8_ACTIVATION` | bool / false | 仅诊断用A/B；默认使用保留MiniMax alpha/clamp合同的producer |
 | `SGLANG_MINIMAX_LEGACY_CHANNEL_FP8_DEEPEP` | bool / true | Channel-FP8 DeepEP默认保留plugin legacy grouped-GEMM；设为false时使用official 0.5.22现代MoeRunner。当前D配方显式选择legacy；modern仅用于显式A/B。最新性能及外部调优依赖见开发记录，修改后需重启worker并重新capture Graph |
 | `SGLANG_ENABLE_M3_TRITON_FP8_ATTN_GEMM` | bool / false | gfx938、FP8 KV的MiniMax主attention Triton GEMM |

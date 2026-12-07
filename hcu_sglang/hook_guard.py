@@ -74,6 +74,12 @@ SAFE_AROUND_PAIRS: dict[str, str] = {
         "lightop channelwise gate vs aiter gate, both fall through to original",
     "sglang.srt.layers.quantization.compressed_tensors.schemes."
     "compressed_tensors_w8a8_fp8_moe.CompressedTensorsW8A8Fp8MoE."
+    "create_moe_runner":
+        "the outer lightop wrapper delegates unless the selected backend is "
+        "lightop; the MiniMax wrapper skips original only for the mutually "
+        "exclusive deep_gemm backend",
+    "sglang.srt.layers.quantization.compressed_tensors.schemes."
+    "compressed_tensors_w8a8_fp8_moe.CompressedTensorsW8A8Fp8MoE."
     "process_weights_after_loading":
         "MegaMoE owns its expert packing before LightOp/DeepEP preprocessing; other routes delegate",
     "sglang.srt.arg_groups.parallel_hook.handle_eplb_and_dispatch":

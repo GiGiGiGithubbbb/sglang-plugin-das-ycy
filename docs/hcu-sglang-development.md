@@ -7786,3 +7786,14 @@ bw46 gfx936 单卡定频验证使用 1,500 MHz 核心和 1,800 MHz HBM，先预�
 - **Prefill CP 瘦身与分段规划**：新增 [Prefill CP 瘦身](../hcu_sglang/glm53_prefill_cp.py)与 [草稿尾行规划](../hcu_sglang/draft_prefill_plan.py)并在 [插件入口](../hcu_sglang/__init__.py)注册；联动 [CP 运行时](../hcu_sglang/cp_runtime.py)、[Prefill 输出](../hcu_sglang/prefill_output.py)、[准入拆分](../hcu_sglang/prefill_admission.py)及 [NextN 模型方法](../hcu_sglang/models/deepseek/deepseek_nextn/methods/model.py)启用 `SGLANG_HCU_PREFILL_CP_SHARDED_EAGLE`、`SGLANG_PREFILL_SKIP_INTERMEDIATE_LM_HEAD`、`SGLANG_GLM_DRAFT_PREFILL_TAIL_ROWS` 与 `SGLANG_PREFILL_MIN_SPLIT_TOKENS` / `SGLANG_PREFILL_TAIL_ABSORB_SLACK`。
 
 当前完成本机 Python 3.12 环境下的 `ci/l0_gate.py`、`ruff`、`py_compile`、`git diff --check`、共识契约测试、HCU 模拟 Hook 注册与 `GenerationBatchResult` dataclass 字段检验，以及对应 CPU 单元测试。HCU `0.5.22` 容器内的超节点 1P8/1D16 与 3P1D 端到端实机推理、CUDA Graph 重放及数据集精度门禁待上机验证。
+## 2026-12-07 MiniMax-M3 分批迁入：02-fp8-ifb
+
+MiniMax swiglu-oai 的 alpha/beta/clamp 与 channel-FP8 scale 成对接入 DeepEP；保留上游 GLM53、MORI 和 W4A8 分支。legacy 默认保留，modern 为显式 A/B。支持 FP8 sparse attention、标定 KV 存储及模型 scale 加载。
+
+本批以 `release/sglang_v0.5.22` 为目标，基础 plugin SHA `1ac774818c7c9e5115ad6fbad24e27f6d1b72ece`；本地验证组合使用 official `baa9befa381511cd4d56f83980951e5a45fffc6d` 与同期 adapter。前置分支：`m3/01-compat-20261207`。由 hcu-plugin-dev Skill 整理，关闭路径保留当前有效 original。
+
+验证范围：本批 L0 与定向 CPU 合同；GPU/变输入 Graph、整模精度及三轮性能需单独记录。迁入前的历史性能不视为新基点验收。正式上游 PR 在前置批次 squash 合入后，基于实际合入 SHA 整理。
+
+来源 AST 合同按原 Python 3.10/3.11 表示比较；Python 3.12+ 仅剔除新增的空 `type_params` 字段，非空泛型参数仍参与比较。原 source commit/blob/SHA256 与全部符号哈希保持不变。已确认 FP8 KV 两个符号在该归一化后与固定来源哈希一致。
+
+本批实际检查（nmz26，既有 `sglang_0.5.22_ycy_minimaxm3`，Python 3.12）：L0 通过；定向 CPU `Ran 34 tests in 0.532s; OK`。完整 unittest 在基础 release 与最终组合均为 332 项、5 errors、17 skips，错误名称一致，主要涉及隐藏 GPU/provider 导入。

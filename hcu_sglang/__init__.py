@@ -109,6 +109,15 @@ def register() -> None:
     hisparse.register_hooks()
     dsv4_compressor.register_hooks()
     triton_hcu.register_hooks()
+    from hcu_sglang.layers.attention import minimax_fp8
+
+    minimax_fp8.register_hooks()
+    from hcu_sglang.models import minimax_m3_runtime
+
+    minimax_m3_runtime.register_hooks()
+    from hcu_sglang.layers.attention import minimax_fp8_kv_store
+
+    minimax_fp8_kv_store.register_hooks()
     gdn_backend.register()
     from hcu_sglang.layers.attention.linear import kda_backend
     kda_backend.register_hooks()

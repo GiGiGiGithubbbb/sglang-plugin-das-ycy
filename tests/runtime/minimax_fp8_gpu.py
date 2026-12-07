@@ -7,6 +7,10 @@ import unittest
 
 import torch
 
+from hcu_sglang.environ import register_envs
+
+register_envs()
+
 from hcu_sglang.layers.attention import minimax_fp8_decode as decode
 from hcu_sglang.layers.attention import minimax_fp8_prefill as prefill
 from hcu_sglang.layers.moe.m3_masked_quant import silu_mul_masked_channel_quant
@@ -106,10 +110,9 @@ class MinimaxDeviceTests(unittest.TestCase):
             check(q, scale)
         print("M3 NORMAL OAI activation/per-token FP8: FP32 oracle and changed-input Graph passed", flush=True)
 
-    def test_public_per_token_aot_quantization(self):
+    def test_public_per_token_quantization(self):
         from sglang.kernels.ops.quantization import fp8_kernel
 
-        self.assertTrue(getattr(fp8_kernel.sgl_per_token_quant_fp8, "_hcu_aot_ptq", False))
         for shape in ((1, 6144), (17, 3072)):
             with self.subTest(shape=shape):
                 x = torch.randn(shape, device="cuda", dtype=torch.bfloat16)
@@ -118,6 +121,9 @@ class MinimaxDeviceTests(unittest.TestCase):
                     return fp8_kernel.sglang_per_token_quant_fp8(x, dtype=torch.float8_e4m3fn)
 
                 q, scale = run()
+                self.assertEqual(q.dtype, torch.float8_e4m3fn)
+                self.assertEqual(q.shape, x.shape)
+                self.assertEqual(scale.shape, (shape[0], 1))
                 expected_scale = x.float().abs().amax(-1, keepdim=True) / 448.0
                 torch.testing.assert_close(scale, expected_scale, rtol=1e-5, atol=1e-8)
                 graph = torch.cuda.CUDAGraph()
@@ -131,7 +137,7 @@ class MinimaxDeviceTests(unittest.TestCase):
                     torch.testing.assert_close(captured_scale, eager_scale, rtol=0, atol=0)
                     reference_scale = x.float().abs().amax(-1, keepdim=True) / 448.0
                     torch.testing.assert_close(captured_scale, reference_scale, rtol=1e-5, atol=1e-8)
-                print("M3 AOT per-token FP8 %s: scale and changed-input Graph passed" % (shape,), flush=True)
+                print("M3 public per-token FP8 %s: scale and changed-input Graph passed" % (shape,), flush=True)
 
     def test_attention_source_parity_dense_oracle_and_graph(self):
         torch.manual_seed(42)
@@ -208,6 +214,4 @@ class MinimaxDeviceTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    from hcu_sglang.environ import register_envs
-    register_envs()
     unittest.main()

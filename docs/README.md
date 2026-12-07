@@ -76,6 +76,8 @@ flowchart TB
 
 ## 3. 数据快照与执行资源
 
+MiniMax-M3 分批迁入后的非 PD 测试入口、依赖及验证边界见 [专项验证](minimax-m3-validation.md)。
+
 | 资源 | 作用 | 使用边界 |
 |---|---|---|
 | [source-inventory.json](hcu-sglang-development.md#历史-json-快照)（`source-inventory.json`） | V1 中 DAS 25 项 Skill 的原始描述、源哈希、取舍和目的地 | 历史抽取索引；不是运行时能力清单 |

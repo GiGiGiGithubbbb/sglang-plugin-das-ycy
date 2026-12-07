@@ -31,6 +31,8 @@ description: 设计或开发 SGLang 在 HCU 上的新增融合、后端、专项
 
 ## 按需参考
 
+MiniMax-M3 分批迁入后的实际源码/provider 预检、独立 GPU 测试与完整单元测试入口见 [非 PD 验证](../../docs/minimax-m3-validation.md)。
+
 Mooncake L4、DFS 与 PD Router 的组合基线、CLI 和验证范围见 [迁移说明](../../docs/mooncake-l4-migration.md)。
 
 | 任务 | 读取 |

@@ -1,5 +1,7 @@
 # hcu_sglang 开发迁移记录
 
+MiniMax-M3 本轮非 PD 验证入口与修复范围见 [验证记录](minimax-m3-validation.md)。
+
 > **本文用途**：持续记录本仓 `hcu_sglang` 每次代码迁移或开发完成的步骤、提交范围、实际验证与未完成条件。2026-10-28 起，本仓从仅维护方法推进到同时维护运行时代码；早期方法库限制不再禁止当前包落地。
 
 ## 时间索引
@@ -6866,3 +6868,35 @@ direct FP8 LM-head Top1、worker/Graph 输出字段和 multi-query scoring 成�
 验证范围：本批 L0 与定向 CPU 合同；GPU/变输入 Graph、整模精度及三轮性能需单独记录。迁入前的历史性能不视为新基点验收。正式上游 PR 在前置批次 squash 合入后，基于实际合入 SHA 整理。
 
 本批实际检查（nmz26，既有 `sglang_0.5.22_ycy_minimaxm3`，Python 3.12）：L0 通过；定向 CPU `Ran 7 tests in 9.765s; OK`。完整 unittest 在基础 release 与最终组合均为 332 项、5 errors、17 skips，错误名称一致，主要涉及隐藏 GPU/provider 导入。
+
+
+## 2026-12-07 MiniMax-M3 非 PD 验证补齐
+
+本批基于功能批次 09，独立保留此前分批提交。plugin 仅修改测试、测试入口与文档；
+adapter 另将 native extend 的正常选择日志降为 INFO，计算逻辑不变。
+不含 PD 批次 10。复现入口、固定版本
+与验证边界见 [MiniMax-M3 非 PD 验证](minimax-m3-validation.md)。
+
+移除 public FP8 测试对私有标记的过期假设，保留 scale/数值/变输入 Graph；
+typed env 在导入和直接执行时均注册；Top1 在 capture 前显式预热。
+BF16 official 参考用单阶段编译并恢复 autotuner 的配置列表与缓存，同时增加独立 dense
+oracle 的变 Q Graph。routing CPU 测试显式设置 feature flags 并覆盖禁用分支。
+
+测试入口核对实际 official、adapter、plugin 与 FlashMLA 来源，拒绝缺失 provider、
+关闭必要 LightOp 条件和空选集。旧安装态 entry point 通过候选 wheel metadata
+隔离，未改容器全局安装或伪造已退役接口。
+
+本次 nmz26 / Python 3.12 实际结果：完整单元测试 400 项、14 skipped、无错误；
+11 个设备模块合计 21 项通过，覆盖数值与变输入 Graph；routing CPU 7 项通过。
+真实 official 插件加载器应用 852/852 Hook、错误 0。BF16 默认多阶段 Triton
+参考仍有独立编译失败记录，不据此声明默认参考生产调度已修复。
+整模服务及性能单独记录，短问答不代替正式模型准确率。此前批次的失败日志
+与历史门禁结论原样保留，最终补证不能倒写成那些旧执行已通过。
+
+当前组合 Channel FP8 IFB 使用 TP8 / attention DP8 / EP8、page64 FP8 KV、
+full decode Graph，三组完整回答及正常 stop 检查通过。缓存 16K 的三轮
+prefill（新增 4096、C1）为 2168.86–2171.33 token/s、TTFT 1886.03–1888.23 ms；
+decode（输出 512、C4）为 102.88–103.16 token/s、TTFT 469.24–474.48 ms。
+Graph forward 计数增加 30645，另有 15 次 decode_none，包含 seed/warmup。
+服务前后源码摘要一致；服务停止后端口关闭、8 卡释放。完整 adapter 扩展门禁
+仍失败，基点定向复现与独立 native Torch capture 限制见专项验证说明。

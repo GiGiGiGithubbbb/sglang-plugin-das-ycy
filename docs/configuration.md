@@ -147,6 +147,8 @@ MiniMax-M3 Channel-FP8、EAGLE3 和长 prefill 专项路径。除注明默认开
 | `SGLANG_M3_TRITON_FP8_P_SCALE` | float / 448.0 | FP8 attention概率量化scale |
 | `SGLANG_MINIMAX_PREFILL_MAIN_MAX_QH` | int / 128 | prefill主attention query-head tile上限；仅接受128或256 |
 | `SGLANG_MINIMAX_MTP_NUM_TOPK_CHUNKS` | int / unset | 显式覆盖MTP decode score分块数 |
+| `SGLANG_OPT_USE_MINIMAX_FLASH_MLA_GFX938` | bool / false | gfx938、Q64/KV4/D128、page128、精确Top16、无sink/HiSparse的FlashMLA MSA128 prefill；支持BF16 Q/K/V，或BF16/FP8 Q配E4M3 K/V及标定scale。关闭或CPU输入保留当前有效baseline；显式启用后不支持的设备/形状报错。启动前设置，修改后需重启worker |
+| `SGLANG_OPT_USE_MINIMAX_QUERY_SHARDED_CP` | bool / false | MiniMax prefill zigzag CP：将主KV和index KV打包为一次gather，按prev/next segment构造本rank查询metadata；非CP输入保留当前effective original；CP输入要求开关开启且策略为zigzag，否则显式报错。启动前设置，修改后需重启worker |
 
 grouped target-verify只在上述精确合同内启用，不扩展到DSpark、其他page/layout或
 topk>1。修改任何字段后需重启worker并重新capture Graph。完整迁移与验证边界见

@@ -99,6 +99,19 @@ def around_init(original_fn, backend, *args, **kwargs):
         and getattr(backend, "kv_cache_dtype_str", None) == "fp8_e5m2"
         and not getattr(backend, "use_mla", False)
     )
+    backend._hcu_m3_calibrated_fp8_kv = (
+        get_gcn_arch().split(":", 1)[0] == "gfx938"
+        and len(architectures) == 1
+        and architectures[0]
+        in (
+            "MiniMaxM3SparseForCausalLM",
+            "MiniMaxM3SparseForConditionalGeneration",
+        )
+        and getattr(backend, "page_size", None) == 128
+        and getattr(backend, "fa_impl_ver", None) == 3
+        and getattr(backend, "kv_cache_dtype_str", None) == "fp8_e4m3"
+        and not getattr(backend, "use_mla", False)
+    )
     return result
 
 
@@ -161,7 +174,23 @@ def _call_without_kv_store(original_fn, *args, **kwargs):
 
 
 def around_forward_extend(original_fn, *args, **kwargs):
-    return _call_without_kv_store(original_fn, *args, **kwargs)
+    backend = args[0] if args else kwargs.get("self")
+    layer = args[4] if len(args) > 4 else kwargs.get("layer")
+    if not getattr(backend, "_hcu_m3_calibrated_fp8_kv", False):
+        return _call_without_kv_store(original_fn, *args, **kwargs)
+    k_scale = getattr(layer, "k_scale_float", None)
+    v_scale = getattr(layer, "v_scale_float", None)
+    if k_scale is None or v_scale is None:
+        raise RuntimeError("MiniMax-M3 calibrated FP8 FA requires K/V scales")
+    scaling = layer.scaling
+    try:
+        layer.scaling = scaling * float(k_scale)
+        result = _call_without_kv_store(original_fn, *args, **kwargs)
+    finally:
+        layer.scaling = scaling
+    if isinstance(result, tuple):
+        return (result[0] * float(v_scale), *result[1:])
+    return result * float(v_scale)
 
 
 def around_forward_decode(original_fn, *args, **kwargs):

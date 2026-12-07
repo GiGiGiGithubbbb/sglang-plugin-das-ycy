@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 from types import SimpleNamespace
+from collections import defaultdict
 from unittest.mock import patch
 import unittest
 import torch
@@ -13,6 +14,72 @@ from hcu_sglang.layers.moe import deepep_fp8 as H
 from sglang.srt.layers.quantization.compressed_tensors.schemes.compressed_tensors_w8a8_fp8_moe import CompressedTensorsW8A8Fp8MoE
 
 class DeepEPFp8Tests(unittest.TestCase):
+    def test_legacy_channel_fp8_gate_preserves_default_and_modern_ab(self):
+        from compressed_tensors.quantization import QuantizationStrategy
+        from sglang.srt.environ import envs
+        scheme=type('CompressedTensorsW8A8Fp8MoE',(),{})();scheme.weight_quant=SimpleNamespace(strategy=QuantizationStrategy.CHANNEL)
+        config=SimpleNamespace(activation='silu',local_shared_experts_without_dispatch=False,gemm1_alpha=1.,swiglu_limit=None)
+        layer=SimpleNamespace(scheme=scheme,moe_runner_config=config)
+        with patch.object(H,'_is_hcu',True),patch.object(H,'_use_deepgemm_moe',True),patch.object(H,'_use_fp8_w8a8_moe',True):
+            with envs.SGLANG_MINIMAX_LEGACY_CHANNEL_FP8_DEEPEP.override(True):
+                self.assertTrue(H._use_hcu_legacy_channel_fp8_deepep(layer))
+            with envs.SGLANG_MINIMAX_LEGACY_CHANNEL_FP8_DEEPEP.override(False):
+                self.assertFalse(H._use_hcu_legacy_channel_fp8_deepep(layer))
+
+    def test_modern_runner_pack_quant_and_core_contract(self):
+        from hcu_sglang.layers.moe import minimax_deepgemm_runner as M
+        layer=torch.nn.Module();layer.w13_weight=torch.nn.Parameter(torch.ones(2,16,8),requires_grad=False);layer.w2_weight=torch.nn.Parameter(torch.ones(2,8,4),requires_grad=False);layer.w13_weight_scale=torch.ones(2,16,1);layer.w2_weight_scale=torch.ones(2,8,1)
+        M.prepare_weights(layer,lambda value:value.reshape(2,2,2,2,2,-1).clone())
+        info=M.quant_info(layer)
+        self.assertEqual(info.logical_w13_shape,(2,16,8));self.assertEqual(info.logical_w2_shape,(2,8,4));self.assertTrue(info.hcu_packed)
+        output=SimpleNamespace(hidden_states=torch.ones(2,3,8));runner_input=SimpleNamespace(use_masked_gemm=True)
+        with patch.object(M,'_run_masked',return_value=output.hidden_states) as masked:
+            result=M.around_core_run(lambda *a:None,SimpleNamespace(),runner_input,info,{},None)
+        masked.assert_called_once();torch.testing.assert_close(result.hidden_states,output.hidden_states)
+
+    def test_modern_runner_creation_and_permute_registration(self):
+        from hcu_sglang.layers.moe import minimax_deepgemm_runner as M
+        from sglang.srt.layers.moe.moe_runner.base import PermuteMethodPool
+        config=object();method=SimpleNamespace()
+        with patch.object(M,'MoeRunner',side_effect=lambda backend,cfg:(backend,cfg)):
+            M.create_runner(method,config)
+        self.assertIs(method.moe_runner_config,config);self.assertTrue(method.runner[0].is_deep_gemm())
+        key=('deepep_normal','deep_gemm');previous=PermuteMethodPool._pre_permute_methods.get(key)
+        try:
+            M.install_pre_permute();self.assertIs(PermuteMethodPool._pre_permute_methods[key],M.pre_permute_normal)
+        finally:
+            if previous is None:PermuteMethodPool._pre_permute_methods.pop(key,None)
+            else:PermuteMethodPool._pre_permute_methods[key]=previous
+
+    def test_modern_contiguous_runner_preserves_row_scale_shape(self):
+        import deepgemm
+        from hcu_sglang.layers.moe import minimax_deepgemm_runner as M
+        info=M.HcuDeepGemmMoeQuantInfo(w13_weight=torch.ones(2,8,8),w2_weight=torch.ones(2,8,4),use_fp8=True,w13_scale=torch.ones(2,8,1),w2_scale=torch.ones(2,8,1),logical_w13_shape=(2,8,8),logical_w2_shape=(2,8,4))
+        hidden=torch.ones(4,8);scale=torch.ones(4,1);m_indices=torch.zeros(4,dtype=torch.int32);down=torch.ones(4,4);down_scale=torch.ones(4,1);seen=[]
+        def gemm(lhs,rhs,out,indices):seen.append(lhs[1].shape);out.fill_(1)
+        runner_input=SimpleNamespace(hidden_states=hidden,hidden_states_scale=scale,m_indices=m_indices)
+        core=SimpleNamespace(config=object())
+        with patch.object(deepgemm,'m_grouped_fp8_gemm_nt_contiguous',side_effect=gemm),patch.object(M,'dispose_tensor'),patch('hcu_sglang.layers.moe.deepep_fp8._fused_silu_mul_quant_contiguous',return_value=(down,down_scale)):
+            result=M._run_contiguous(core,runner_input,info)
+        self.assertEqual(seen,[torch.Size([4,1]),torch.Size([4,1])]);self.assertEqual(result.shape,(4,8))
+
+    def test_hook_registration_is_idempotent(self):
+        from sglang.srt.plugins.hook_registry import HookRegistry
+        with patch.object(H,'_is_hcu',True),patch.object(H,'_REGISTERED',False),patch.object(HookRegistry,'_hooks',defaultdict(list)),patch.object(HookRegistry,'register',wraps=HookRegistry.register) as register:
+            H.register_hooks();first=register.call_count
+            with patch.object(H,'_REGISTERED',False):H.register_hooks()
+        self.assertGreater(first,0);self.assertEqual(register.call_count,first)
+
+    def test_lightop_outer_hook_delegates_to_modern_deepgemm(self):
+        from hcu_sglang.layers.moe import minimax_deepgemm_runner as M
+        from hcu_sglang.layers.quantization import w8a8_lightop as L
+        quant_method=SimpleNamespace();layer=object();config=object();original=unittest.mock.Mock()
+        def modern(method,current_layer,current_config):
+            return H.around_create_moe_runner(original,method,current_layer,current_config)
+        with patch.object(L,'_requested_lightop',return_value=False),patch.object(H,'_use_hcu_modern_channel_fp8_deepep',return_value=True),patch.object(M,'create_runner') as create:
+            L.around_create_moe_runner(modern,quant_method,layer,config)
+        create.assert_called_once_with(quant_method,config);original.assert_not_called()
+
     def test_packed_aliases_keep_shape_and_do_not_repeat_packing(self):
         H.register_hooks();scheme=object.__new__(CompressedTensorsW8A8Fp8MoE);layer=torch.nn.Module();layer.w13_weight=torch.nn.Parameter(torch.ones(2,16,128),requires_grad=False);layer.w2_weight=torch.nn.Parameter(torch.ones(2,128,8),requires_grad=False)
         with patch.object(H,'get_deepgemm_marlin_weight_pack_fn',return_value=lambda w:w.clone()*2) as packer:
@@ -41,7 +108,7 @@ class DeepEPFp8Tests(unittest.TestCase):
         def scatter(*args,**kwargs):self.assertIs(args[0],x);self.assertIs(args[1],scale);self.assertTrue(kwargs['counts_are_aligned']);return midx,index
         def gemm(a,b,out,mi):self.assertIs(mi,midx);calls.append((a,b));out.fill_(len(calls))
         def quant(t,*,fp8type,limit):self.assertEqual(t.shape,(512,16));self.assertEqual(limit,3.);return torch.ones(512,8),torch.ones(512,1)
-        def gather(down,topids,topweights,idx,out):self.assertIs(topids,ids);self.assertIs(topweights,weights);self.assertIs(idx,index);out.copy_(down[:2])
+        def gather(down,topids,topweights,idx,out,*,glm53_fp8_layer):self.assertIs(glm53_fp8_layer,layer);self.assertIs(topids,ids);self.assertIs(topweights,weights);self.assertIs(idx,index);out.copy_(down[:2])
         with patch.object(H,'get_offloader',return_value=SimpleNamespace(forbid_copy_engine_usage=True)),patch.object(H,'copy_list_to_gpu_no_ce',return_value=torch.tensor(counts,dtype=torch.int32)) as copier,patch.object(H,'_ep_scatter_with_optional_lightop',side_effect=scatter),patch.object(H,'m_grouped_fp8_gemm_nt_contiguous',side_effect=gemm),patch.object(H,'fuse_silu_mul_fp8_quant',side_effect=quant),patch.object(H,'_ep_gather_with_optional_lightop',side_effect=gather):result=H.forward_groupgemm_w8a8_fp8_contiguous(layer,packet)
         copier.assert_called_once_with(counts);self.assertEqual(len(calls),2);self.assertEqual(result.shape,(2,128));self.assertEqual(result.max().item(),2.)
 
@@ -59,6 +126,7 @@ class DeepEPFp8Tests(unittest.TestCase):
             tree=symtable.symtable(Path(module.__file__).read_text(),module.__file__,'exec')
             for child in tree.get_children():inspect_scope(child)
         self.assertEqual(missing,set())
+        self.assertTrue(hasattr(K,'fused_build_m_indices_kernel'))
 
     @unittest.skipUnless(torch.cuda.is_available(),'GPU unavailable')
     def test_real_hcu_scatter_gather_and_indices(self):

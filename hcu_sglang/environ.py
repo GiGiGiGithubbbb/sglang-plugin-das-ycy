@@ -55,6 +55,13 @@ def apply_qwen36_serve_defaults() -> None:
 
 
 _ENV_SPECS: dict[str, tuple[type, Any]] = {
+    "SGLANG_ENABLE_M3_STACK1_FP8_KV_STORE": (EnvBool, True),
+    "SGLANG_OPT_USE_MINIMAX_STACK1_FP8_ACTIVATION": (EnvBool, False),
+    "SGLANG_MINIMAX_LEGACY_CHANNEL_FP8_DEEPEP": (EnvBool, True),
+    "SGLANG_ENABLE_M3_TRITON_FP8_ATTN_GEMM": (EnvBool, False),
+    "SGLANG_M3_TRITON_FP8_P_SCALE": (EnvFloat, 448.0),
+    "SGLANG_MINIMAX_PREFILL_MAIN_MAX_QH": (EnvInt, 128),
+    "SGLANG_MINIMAX_MTP_NUM_TOPK_CHUNKS": (EnvInt, None),
     "SGLANG_MOE_C_NATIVE_SORT": (EnvBool, False),
     "SGLANG_HCU_QWEN_SILU_INT8_FUSION": (EnvBool, False),
     "SGLANG_HCU_QWEN38_TP2_GLUON_AR_RMS_QUANT": (EnvBool, True),

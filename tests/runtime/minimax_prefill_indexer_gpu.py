@@ -8,6 +8,10 @@ import unittest
 
 import torch
 
+from hcu_sglang.environ import register_envs
+
+register_envs()
+
 from hcu_sglang.layers.attention import minimax_prefill_indexer as owned
 from sglang.kernels.ops.attention.minimax_sparse.prefill import flash_with_topk_idx as upstream
 
@@ -108,6 +112,4 @@ class LongPrefillIndexerTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    from hcu_sglang.environ import register_envs
-    register_envs()
     unittest.main()

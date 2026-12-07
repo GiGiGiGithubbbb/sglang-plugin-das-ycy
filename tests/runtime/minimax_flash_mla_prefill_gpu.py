@@ -1,7 +1,9 @@
 import os
 import unittest
+from unittest.mock import patch
 
 import torch
+import triton
 
 from hcu_sglang.environ import register_envs
 from hcu_sglang.layers.attention import minimax_flash_mla_prefill as owned
@@ -9,6 +11,7 @@ from hcu_sglang.layers.attention import minimax_fp8_prefill
 from sglang.kernels.ops.attention.minimax_sparse.prefill.topk_sparse import (
     flash_prefill_with_gqa_share_sparse as reference,
 )
+from sglang.kernels.ops.attention.minimax_sparse.prefill import topk_sparse
 
 
 register_envs()
@@ -98,11 +101,30 @@ class MiniMaxFlashMlaPrefillGpuTests(unittest.TestCase):
     def test_flash_mla_matches_triton_and_dense_oracle(self):
         torch.manual_seed(42)
         values = fixture()
-        expected = reference(**values)
+        tuner = topk_sparse._gqa_share_sparse_fwd_kernel
+        while not hasattr(tuner, "configs"):
+            tuner = tuner.fn
+        with (
+            patch.object(tuner, "configs", [triton.Config({}, num_warps=4, num_stages=1)]),
+            patch.object(tuner, "cache", {}),
+        ):
+            expected = reference(**values, use_tma=False)
         actual = owned.flash_prefill_with_gqa_share_sparse(**values)
         torch.cuda.synchronize()
         torch.testing.assert_close(actual, expected, rtol=0.03, atol=0.03)
         torch.testing.assert_close(actual.float(), dense_reference(values), rtol=0.05, atol=0.05)
+
+    def test_bf16_flash_mla_graph_replays_changed_q_against_dense_oracle(self):
+        torch.manual_seed(45)
+        values = fixture()
+        owned.flash_prefill_with_gqa_share_sparse(**values)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            captured = owned.flash_prefill_with_gqa_share_sparse(**values)
+        for magnitude in (0.25, 1.75):
+            values["q"].copy_(torch.randn_like(values["q"]) * magnitude)
+            graph.replay()
+            torch.testing.assert_close(captured.float(), dense_reference(values), rtol=0.05, atol=0.05)
 
     def test_fp8_flash_mla_matches_triton_and_dense_oracle(self):
         torch.manual_seed(43)

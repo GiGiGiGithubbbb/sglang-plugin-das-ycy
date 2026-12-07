@@ -4,6 +4,10 @@ import unittest
 import torch
 import triton
 
+from hcu_sglang.environ import register_envs
+
+register_envs()
+
 from hcu_sglang.layers.attention import minimax_eagle_top1 as top1
 from hcu_sglang.layers.attention import minimax_multi_q_verify as multi_q
 
@@ -111,6 +115,12 @@ class MiniMaxSpeculativeKernelTests(unittest.TestCase):
             (4, 3), device="cuda", dtype=torch.int64
         )
 
+        warmup_stream = torch.cuda.Stream()
+        warmup_stream.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(warmup_stream):
+            for _ in range(3):
+                top1.local_top1(hidden, quantized, scales, weight.shape[0])
+        torch.cuda.current_stream().wait_stream(warmup_stream)
         graph = torch.cuda.CUDAGraph()
         with torch.cuda.graph(graph):
             _, direct = top1.local_top1(
@@ -240,7 +250,4 @@ class MiniMaxSpeculativeKernelTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    from hcu_sglang.environ import register_envs
-
-    register_envs()
     unittest.main()

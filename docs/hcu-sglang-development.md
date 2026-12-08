@@ -6919,3 +6919,30 @@ rank 和预分配输出，跳过进程组和整模加载。每个 BF16 分片形
 验证范围：本批 L0 与定向 CPU 合同；GPU/变输入 Graph、整模精度及三轮性能需单独记录。迁入前的历史性能不视为新基点验收。正式上游 PR 在前置批次 squash 合入后，基于实际合入 SHA 整理。
 
 本批实际检查（nmz26，既有 `sglang_0.5.22_ycy_minimaxm3`，Python 3.12）：L0 通过；定向 CPU `Ran 30 tests in 8.366s; FAILED (failures=1, errors=1, skipped=1)`。两项为纯上游同环境可复现的 PD capture 测试 group 夹具与 routing fused-gate 失败，原日志保留；未声明全绿。完整 unittest 在基础 release 与最终组合均为 332 项、5 errors、17 skips，错误名称一致，主要涉及隐藏 GPU/provider 导入。
+
+
+### 2026-12-08 首批 fork 分支整理与复验
+
+本轮从上游 `60a48eaa07ad2221935c2444a63c7659bc8873bf` 重新整理 `01-compat`；
+保留该基点新增的 Qwen 修改。本批运行时增量与原 `e98cb48be45a7a40defff04e851419e1f0c111d0`
+一致；另外补入 routing CPU 测试的显式开关夹具和三个禁用分支断言，不改变运行时。
+组合固定 adapter `e22e88fa2bf534e59dd8b48df66710da50e66e29`，
+official `baa9befa381511cd4d56f83980951e5a45fffc6d`。
+
+nmz26 既有 Python 3.12 / Torch 2.13.0 / HIP 7.2.26365 环境，实际源码来源检查通过；
+metadata 配置与已构建版本逐字节核对一致，仅在任务目录使用其 dist-info，未更换全局安装。
+本次结果：
+
+- L0 通过；official plugin loader 实际应用 818/818 个 Hook，跳过 0。
+- 四个定向模块原样运行 30 项，29 项通过，1 项 PD capture 夹具错误。
+  按本轮非 PD 范围显式排除 `test_pd_capture_layer_disagreement_uses_the_actual_cp_group`
+  后，29 项全部通过；首次失败日志保留。
+- 完整 unittest 运行 402 项，14 skipped、1 error。错误为
+  `test_release_after_return_and_exception`，在 official 多模态平台模块导入
+  `current_platform` 时失败。
+- 对两个失败在上述干净上游 plugin 基点定向复验，均以相同原因失败：PD 测试用
+  未初始化的通信组对象查询 backend；多模态测试在导入阶段失败。此结果只说明
+  两项现象不由本批新增，未将其笼统归为上游缺陷，也未修改或静默跳过门禁。
+
+本轮仅保存个人 fork 首批候选，没有创建上游 PR。完整 unittest 和 adapter 全量门禁
+仍有失败；没有为此首批分支重跑 MiniMax-M3 整模、性能或精度，不复用后续批次组合的结果。

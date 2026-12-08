@@ -55,10 +55,14 @@ class RoutingContractTests(unittest.TestCase):
         from hcu_sglang.layers.moe import topk_source as T
         from sglang.srt.layers.moe import utils as U
         config=S(moe=S(enable_eplb=False,init_expert_location='trivial',ep_num_redundant_experts=0))
-        with patch.object(T,'get_server_args',return_value=object()),patch.object(T,'get_exec',return_value=config),patch.object(T,'get_moe_a2a_backend',return_value=U.MoeA2ABackend.DEEPEP),patch.object(T,'get_deepep_mode',return_value=U.DeepEPMode.LOW_LATENCY):
+        with patch.multiple(T,_use_lightop_moe_gate_pad_int64_fusion=True,_use_aiter=False,_skip_hip_pad_mask=False),patch.object(T,'get_server_args',return_value=object()),patch.object(T,'get_exec',return_value=config),patch.object(T,'get_moe_a2a_backend',return_value=U.MoeA2ABackend.DEEPEP),patch.object(T,'get_deepep_mode',return_value=U.DeepEPMode.LOW_LATENCY):
             self.assertTrue(T._can_use_lightop_moe_gate_pad_int64_fusion(torch.empty(3,384),6,0,False))
             config.moe.enable_eplb=True
             self.assertFalse(T._can_use_lightop_moe_gate_pad_int64_fusion(torch.empty(3,384),6,0,False))
+            config.moe.enable_eplb=False
+            for name,value in [('_use_lightop_moe_gate_pad_int64_fusion',False),('_use_aiter',True),('_skip_hip_pad_mask',True)]:
+                with patch.object(T,name,value):
+                    self.assertFalse(T._can_use_lightop_moe_gate_pad_int64_fusion(torch.empty(3,384),6,0,False))
 
     def test_hcu_topk_postprocess_folds_padding_into_compiled_remap(self):
         import torch

@@ -6946,3 +6946,31 @@ metadata 配置与已构建版本逐字节核对一致，仅在任务目录使�
 
 本轮仅保存个人 fork 首批候选，没有创建上游 PR。完整 unittest 和 adapter 全量门禁
 仍有失败；没有为此首批分支重跑 MiniMax-M3 整模、性能或精度，不复用后续批次组合的结果。
+
+### 2026-12-09 首批迁入最新 release 基点
+
+本轮基点为 plugin `e0847c1f15b09ddfd68981bb21044ee4a7657c7c`，测试源码提交为
+`5770e54f117cb2e0aac8d6f9621577b477f6a16d`。组合 adapter 测试源码为
+`9b6d1a72a706d03c07be58709c9cf644aca593d8`，其 release 基点为
+`060260abc6b0cdc94615f394207050a753ec70dc`；official 仍固定为
+`baa9befa381511cd4d56f83980951e5a45fffc6d`。这些是个人分支的验证坐标，
+不代表前置能力已合入上游。
+
+首批运行时代码和定向测试与 12 月 8 日分支逐字节一致。迁入冲突仅涉及
+Hook 合同的排序；保留最新上游新增的三个目标，未修改其源码 SHA 或扩大本批能力。
+nmz26 既有容器、Python 3.12 / Torch 2.13.0 / HIP 7.2.26365 下，显式绑定
+本轮源码和已核对 pyproject 的任务目录 dist-info，未改全局安装：
+
+- L0 通过；实际 official plugin loader 应用 821/821 个 Hook，0 skipped。
+- 四个定向模块原样运行 30 项，29 项通过、1 项 PD capture 夹具错误。
+  按既定非 PD 范围显式排除该项后，29 项全部通过；原始失败日志保留。
+- 完整 unittest 为 404 项，14 skipped、1 error，仍为
+  `test_release_after_return_and_exception` 导入 official `current_platform` 失败。
+- 两个错误在上述干净最新 plugin 基点同环境定向复现：多模态导入失败与
+  未初始化通信组对象查询 backend。没有修改 PD 实现，也没有把排除后的通过
+  写成完整门禁通过。
+
+对应命令和日志为本轮 `checks.json`、`plugin-cpu.log`、`plugin-unit.log`、
+`plugin-hooks.log`、`plugin-cpu-nonpd.log` 和 `plugin-baseline-failures.log`。
+本轮仅准备并保存个人 fork 首批候选；未创建上游 PR，未验证首批整模生成、
+精度或性能，adapter 全量检查单独记录，不外推为组合完整验收。

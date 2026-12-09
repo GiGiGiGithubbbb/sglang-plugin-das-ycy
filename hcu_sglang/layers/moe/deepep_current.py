@@ -1765,10 +1765,8 @@ class DeepEPDispatcher(BaseDispatcher):
         topk_output: TopKOutput,
     ):
         self._update_stage(_Stage.INITIAL, _Stage.AFTER_DISPATCH_A)
-        impl = self._get_impl()
-        if self._dsv41_prefill_graphs:
-            self._active_dispatcher = impl
-        inner_state = impl.dispatch_a(
+        self._active_dispatcher = self._get_impl()
+        inner_state = self._active_dispatcher.dispatch_a(
             hidden_states=hidden_states,
             topk_output=topk_output,
         )

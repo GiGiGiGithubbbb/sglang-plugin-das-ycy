@@ -442,7 +442,21 @@ def around_get_quant_method(original, config, layer, prefix):
     backend = get_moe_a2a_backend()
     is_dsv41 = _is_dsv41_config(config.target_scheme_map, config.ignore)
     use_mega_moe = backend.is_megamoe() if is_dsv41 else False
-    if use_mega_moe or (backend.is_deepep() and get_moe_runner_backend().is_deep_gemm()):
+    runner = get_moe_runner_backend()
+    if backend.is_none() and runner.is_triton():
+        scheme = _projection_scheme(config, layer, prefix, allow_missing=True)
+        if _is_channel_w4a8(scheme):
+            from hcu_sglang.layers.quantization.compressed_w4a8_tp import (
+                HCUCompressedTensorsW4A8Int8DynamicMoE,
+            )
+            from sglang.srt.layers.quantization.compressed_tensors.compressed_tensors import (
+                CompressedTensorsFusedMoEMethod,
+            )
+
+            layer.scheme = HCUCompressedTensorsW4A8Int8DynamicMoE(config, scheme["weights"])
+            return CompressedTensorsFusedMoEMethod(config)
+        return original(config, layer, prefix)
+    if use_mega_moe or (backend.is_deepep() and runner.is_deep_gemm()):
         if is_dsv41:
             from hcu_sglang.layers.quantization.slimquant_w4a8_marlin import (
                 HCUW4A8Int8DeepEPMoEMethod as Dsv41DeepEPMoEMethod,
@@ -472,6 +486,16 @@ def around_get_quant_method(original, config, layer, prefix):
     return original(config, layer, prefix)
 
 
+def around_invoke_fused_moe(original, *args, **kwargs):
+    if is_hcu():
+        import inspect
+        values = inspect.signature(original).bind(*args, **kwargs).arguments
+        if values.get("use_int4_w4a16", False) and values.get("per_channel_quant", False):
+            from hcu_sglang.layers.moe.ct_w4a8_triton import run_w4a8
+            return run_w4a8(original, *args, **kwargs)
+    return original(*args, **kwargs)
+
+
 def register_hooks():
     from sglang.srt.plugins.hook_registry import HookRegistry, HookType
 
@@ -489,5 +513,10 @@ def register_hooks():
     HookRegistry.register(
         "sglang.srt.models.deepseek_v2.DeepseekV2ForCausalLM.shared_experts_fusion_disable_reason",
         shared_experts_fusion_disable_reason,
+        HookType.AROUND,
+    )
+    HookRegistry.register(
+        "sglang.kernels.ops.moe.fused_moe_triton_kernels.invoke_fused_moe_kernel",
+        around_invoke_fused_moe,
         HookType.AROUND,
     )

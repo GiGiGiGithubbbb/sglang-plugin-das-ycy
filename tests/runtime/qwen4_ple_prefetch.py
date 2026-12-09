@@ -154,7 +154,8 @@ def make_layer(monkeypatch, provider, ids, stream):
         return N.Qwen4ExpPLELayer(config)
 
 
-def test_public_prefetch_stays_on_current_stream_and_consumes_once(registered, monkeypatch):
+@pytest.mark.parametrize("single_stream", [False, True])
+def test_public_prefetch_stays_on_current_stream_and_consumes_once(registered, monkeypatch, single_stream):
     ids = torch.tensor([[1, 4], [3, 2], [7, 6]])
     calls = []
     provider = SimpleNamespace(
@@ -165,8 +166,11 @@ def test_public_prefetch_stays_on_current_stream_and_consumes_once(registered, m
     )
     stream = Mock()
     stream.wait_stream.side_effect = AssertionError("HCU PLE gather used the side stream")
-    monkeypatch.setattr(torch.cuda, "current_stream", lambda: Mock())
+    current = Mock()
+    monkeypatch.setattr(torch.cuda, "current_stream", lambda: current)
     layer = make_layer(monkeypatch, provider, ids, stream)
+    if single_stream:
+        layer._hcu_qwen4_35b_single_stream = True
     batch = SimpleNamespace(physical_tokens=3)
     forward = SimpleNamespace(input_ids=torch.zeros(3, dtype=torch.long))
     layer.start_prefetch(batch, forward)
@@ -174,6 +178,10 @@ def test_public_prefetch_stays_on_current_stream_and_consumes_once(registered, m
     with pytest.raises(RuntimeError, match="not consumed"):
         layer.start_prefetch(batch, forward)
     output = layer._consume_prefetched_embeddings(forward)
+    if single_stream:
+        current.wait_stream.assert_not_called()
+    else:
+        current.wait_stream.assert_called_once_with(stream)
     torch.testing.assert_close(output.view(3, 2, 8), ids[..., None].expand(3, 2, 8).float())
     assert layer._prefetch_state is None
     with pytest.raises(RuntimeError, match="missing"):

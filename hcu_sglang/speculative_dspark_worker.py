@@ -6,6 +6,9 @@ import types
 import dis
 import builtins
 import inspect
+import logging
+
+logger = logging.getLogger(__name__)
 from dataclasses import replace
 from contextlib import contextmanager, nullcontext, ExitStack
 from sglang.srt.layers.moe.utils import speculative_moe_backend_context, speculative_moe_a2a_backend_context
@@ -651,6 +654,9 @@ class _ModelMethods:
         return LogitsProcessorOutput(next_token_logits=None, hidden_states=x)
 
     def load_weights(self, weights: Iterable[Tuple[str, torch.Tensor]]) -> None:
+        reason = getattr(self, "_dspark_vp_weight_update_error", None)
+        if reason is not None:
+            raise RuntimeError(reason)
         if vars(self).get("is_lifecycle_only", False):
             return
         params_dict = dict(self.named_parameters())
@@ -1984,6 +1990,42 @@ class _WorkerMethods:
             if state_slot is not None:
                 state_slot = state_slot[token_indices]
                 final_pos = final_pos[token_indices]
+        elif (
+            has_local_target_hidden
+            and self.ps.pp_size <= 1
+            and output_pp_proxy_tensors is None
+            and target_hidden.shape[0] == positions.shape[0]
+            and positions.shape[0] == sum(batch.extend_lens)
+            and getattr(draft_pool, "sliding_window", None)
+            and any(ext > draft_pool.sliding_window for ext in batch.extend_lens)
+        ):
+            win = int(draft_pool.sliding_window)
+            if len(batch.extend_lens) == 1:
+                start = batch.extend_lens[0] - win
+                target_hidden = target_hidden[start:]
+                cache_loc = cache_loc[start:]
+                positions = positions[start:]
+                if state_slot is not None:
+                    state_slot = state_slot[start:]
+                    final_pos = final_pos[start:]
+            else:
+                keep = []
+                offset = 0
+                for ext in batch.extend_lens:
+                    if ext > win:
+                        keep.extend(range(offset + ext - win, offset + ext))
+                    else:
+                        keep.extend(range(offset, offset + ext))
+                    offset += ext
+                keep_idx = torch.tensor(
+                    keep, dtype=torch.int64, pin_memory=pin_memory
+                ).to(device, non_blocking=True)
+                target_hidden = target_hidden.index_select(0, keep_idx)
+                cache_loc = cache_loc.index_select(0, keep_idx)
+                positions = positions.index_select(0, keep_idx)
+                if state_slot is not None:
+                    state_slot = state_slot.index_select(0, keep_idx)
+                    final_pos = final_pos.index_select(0, keep_idx)
 
         hcu_pp_context = (
             _is_hcu

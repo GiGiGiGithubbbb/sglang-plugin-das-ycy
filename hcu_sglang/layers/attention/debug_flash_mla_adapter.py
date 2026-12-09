@@ -37,6 +37,18 @@ def _unpack_nope_fp8_rope_bf16_parts(
     k_cache: torch.Tensor,
     loc: torch.Tensor,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
+    if k_cache.dtype == torch.bfloat16:
+        if (
+            k_cache.ndim not in (3, 4)
+            or k_cache.shape[-1] != _DIM_K
+            or (k_cache.ndim == 4 and k_cache.shape[-2] != 1)
+        ):
+            raise ValueError(
+                "BF16 FlashMLA KV cache must have shape [pages, page_size, 512] "
+                f"or [pages, page_size, 1, 512]; got {tuple(k_cache.shape)}"
+            )
+        keys = k_cache.reshape(-1, _DIM_K)[loc.to(torch.long).clamp_min(0)].float()
+        return keys[..., :_DIM_NOPE], keys[..., _DIM_NOPE:]
     if k_cache.dtype != torch.uint8:
         k_cache = k_cache.view(torch.uint8)
     assert k_cache.shape[-1] == _BYTES_PER_TOKEN, f"{k_cache.shape=}"

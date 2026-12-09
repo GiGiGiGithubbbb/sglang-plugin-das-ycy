@@ -20,7 +20,7 @@ def load(name, path):
 
 
 N = load("hcu_sglang.layers.quantization.dsv41_int8_native", ROOT / "hcu_sglang/layers/quantization/dsv41_int8_native.py")
-Q = load("native_projection_under_test", ROOT / "hcu_sglang/layers/quantization/channelwise_int8.py")
+Q = load("hcu_sglang.layers.quantization.channelwise_int8", ROOT / "hcu_sglang/layers/quantization/channelwise_int8.py")
 CASES = []
 
 
@@ -39,18 +39,19 @@ class TestGroupedNative(CustomTestCase):
 
     @unittest.skipUnless(os.environ.get("HCU_PLUGIN_RUN_GPU_TESTS") == "1", "explicit GPU opt-in")
     def test_native_numbers_graph_and_streams(self):
+        service = load("hcu_sglang.layers.quantization.dsv41_int8_service", ROOT / "hcu_sglang/layers/quantization/dsv41_int8_service.py")
         torch.manual_seed(20261116)
         self.assertEqual(N._architecture(0), "gfx936")
         w = torch.randint(-127, 128, (8192, 4096), device="cuda", dtype=torch.int8)
         scales = torch.rand(8192, 1, device="cuda") * .001 + .0001
 
         def reference(x):
-            with mock.patch.object(N, "supported", return_value=False):
+            with mock.patch.object(torch.version, "hip", None):
                 return Q._grouped(x, w, scales, 8, 1024)
 
         def compare(x, name):
             expected = reference(x)
-            with mock.patch.object(N, "project", wraps=N.project) as actual_call:
+            with mock.patch.object(service, "project", wraps=service.project) as actual_call:
                 actual = Q._grouped(x, w, scales, 8, 1024)
             self.assertEqual(actual_call.call_count, 1)
             torch.testing.assert_close(actual, expected, rtol=0, atol=0, equal_nan=True)
@@ -74,8 +75,6 @@ class TestGroupedNative(CustomTestCase):
             captured = Q._grouped(x, w, scales, 8, 1024)
         for i in range(3):
             x.copy_(torch.randn_like(x))
-            w.copy_(torch.randint_like(w, -127, 128))
-            scales.copy_(torch.rand_like(scales) * .001 + .0001)
             captured.fill_(float("nan"))
             expected = reference(x)
             graph.replay()

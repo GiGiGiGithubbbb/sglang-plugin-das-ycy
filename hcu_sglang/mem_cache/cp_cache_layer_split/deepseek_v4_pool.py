@@ -57,6 +57,13 @@ class _BatchActivePages:
     selected_pages: Optional[torch.Tensor] = None
     remapped: Optional[torch.Tensor] = None
     static_selected_pages: bool = False
+    source_indices_ref: Optional[torch.Tensor] = None
+    source_indices_key: Optional[tuple[int, int, Optional[int]]] = None
+    remapped_indices_ref: Optional[torch.Tensor] = None
+    remapped_indices_version: int = -1
+    flat_remapped_ref: Optional[torch.Tensor] = None
+    flat_remapped_version: int = -1
+    flat_remapped_out: Optional[torch.Tensor] = None
 
 
 class CpCacheLayerSplitDeepSeekV4TokenToKVPool(
@@ -530,10 +537,22 @@ class CpCacheLayerSplitDeepSeekV4TokenToKVPool(
                 and family == self._extra_family_name(self._extra_full_read_key[0])
             ):
                 cache.remapped = None
+                cache.remapped_indices_ref = None
+                cache.remapped_indices_version = -1
+                cache.flat_remapped_ref = None
+                cache.flat_remapped_version = -1
+                cache.flat_remapped_out = None
                 continue
             cache.selected_pages = None
             cache.remapped = None
             cache.static_selected_pages = False
+            cache.source_indices_ref = None
+            cache.source_indices_key = None
+            cache.remapped_indices_ref = None
+            cache.remapped_indices_version = -1
+            cache.flat_remapped_ref = None
+            cache.flat_remapped_version = -1
+            cache.flat_remapped_out = None
 
     def _clear_swa_read_state(self) -> None:
         self._window_read_layer = None
@@ -891,13 +910,29 @@ class CpCacheLayerSplitDeepSeekV4TokenToKVPool(
             else nullcontext()
         ):
             if not reuse_full_read:
-                selected_cache.selected_pages = self._active_pages_for_indices(
-                    read_indices if read_indices is not None else indices,
-                    pool.page_size,
-                    max_pages,
-                    static_size,
-                )
-                selected_cache.static_selected_pages = static_size is not None
+                active_src = read_indices if read_indices is not None else indices
+                active_key = (id(active_src), active_src._version, static_size)
+                if (
+                    selected_cache.selected_pages is None
+                    or selected_cache.source_indices_ref is not active_src
+                    or selected_cache.source_indices_key != active_key
+                    or torch.cuda.is_current_stream_capturing()
+                ):
+                    selected_cache.selected_pages = self._active_pages_for_indices(
+                        active_src,
+                        pool.page_size,
+                        max_pages,
+                        static_size,
+                    )
+                    selected_cache.static_selected_pages = static_size is not None
+                    selected_cache.source_indices_ref = active_src
+                    selected_cache.source_indices_key = active_key
+                    selected_cache.remapped = None
+                    selected_cache.remapped_indices_ref = None
+                    selected_cache.remapped_indices_version = -1
+                    selected_cache.flat_remapped_ref = None
+                    selected_cache.flat_remapped_version = -1
+                    selected_cache.flat_remapped_out = None
                 staging = self._get_staging_buffer(self._extra_family_name(ratio))
                 owner_buf = None
                 if self._is_layer_owned(source):
@@ -924,13 +959,26 @@ class CpCacheLayerSplitDeepSeekV4TokenToKVPool(
                 ):
                     self._extra_full_read_key = (ratio, source)
             self._extra_staging_layer_id = layer_id
-            self._extra_remapped_indices = remap_indices_to_staging(
-                indices,
-                selected_cache.selected_pages,
-                pool.page_size,
-                max_pages,
-                static_selected_pages=selected_cache.static_selected_pages,
-            )
+            if (
+                not torch.cuda.is_current_stream_capturing()
+                and selected_cache.remapped is not None
+                and selected_cache.remapped_indices_ref is indices
+                and selected_cache.remapped_indices_version == indices._version
+            ):
+                self._extra_remapped_indices = selected_cache.remapped
+            else:
+                remapped = remap_indices_to_staging(
+                    indices,
+                    selected_cache.selected_pages,
+                    pool.page_size,
+                    max_pages,
+                    static_selected_pages=selected_cache.static_selected_pages,
+                )
+                self._extra_remapped_indices = remapped
+                if not torch.cuda.is_current_stream_capturing():
+                    selected_cache.remapped = remapped
+                    selected_cache.remapped_indices_ref = indices
+                    selected_cache.remapped_indices_version = indices._version
             self._extra_remapped_layer_id = layer_id
 
     def _rebuild_compressed_layer_mapping_for_cp(self) -> None:
@@ -1070,13 +1118,25 @@ class CpCacheLayerSplitDeepSeekV4TokenToKVPool(
             selected_cache = self._batch_active_pages[key]
         selected = selected_cache.selected_pages
         assert selected is not None
-        return remap_indices_to_staging(
+        if (
+            not torch.cuda.is_current_stream_capturing()
+            and selected_cache.flat_remapped_out is not None
+            and selected_cache.flat_remapped_ref is indices
+            and selected_cache.flat_remapped_version == indices._version
+        ):
+            return selected_cache.flat_remapped_out
+        remapped = remap_indices_to_staging(
             indices,
             selected,
             pool.page_size,
             self._pool_num_pages(pool),
             static_selected_pages=selected_cache.static_selected_pages,
         )
+        if not torch.cuda.is_current_stream_capturing():
+            selected_cache.flat_remapped_ref = indices
+            selected_cache.flat_remapped_version = indices._version
+            selected_cache.flat_remapped_out = remapped
+        return remapped
 
     def set_swa_key_buffer(
         self,

@@ -549,6 +549,8 @@ class PrefillCudaGraphRunner(_NATIVE[0]):
         ``capture_hidden_mode=None`` when unknown at the call site (it is
         rank-uniform; forward-time-only checking cannot split the group).
         """
+        if contains_mm_inputs and self.is_dsv41_model:
+            return False
         if contains_mm_inputs and (
             self._qwen_bcg_hc_sidechannel or self._qwen_bcg_mtp_draft
         ):

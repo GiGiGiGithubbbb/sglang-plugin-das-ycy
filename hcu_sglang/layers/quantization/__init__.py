@@ -41,3 +41,5 @@ def register_hooks() -> None:
     channelwise_int8.register_hooks()
     from . import channelwise_fp8_heads
     channelwise_fp8_heads.register_hooks()
+    from . import bf16_nn
+    bf16_nn.register_hooks()

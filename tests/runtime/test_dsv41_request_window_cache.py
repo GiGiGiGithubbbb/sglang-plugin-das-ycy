@@ -7,6 +7,51 @@ from hcu_sglang.mem_cache import dsv41_request_window as hook_mod
 
 
 class TestDsv41RequestWindowCache(unittest.TestCase):
+    def test_prefetch_checks_each_owner_once_and_reset_invalidates(self):
+        import sys
+        from unittest.mock import Mock, patch
+
+        layout = SimpleNamespace(history_valid=torch.tensor([False, True]),
+                                 history_pos=torch.tensor([-1, 4]),
+                                 history_loc=torch.tensor([0, 1]))
+        src = torch.tensor([2, 0])
+        win = SimpleNamespace(layout=layout, _history_src=lambda _: src,
+                              tags=torch.tensor([[4, 0, 200], [3, 0, 201]]),
+                              capacity=1, prepared=None)
+        event = Mock()
+        runtime = SimpleNamespace(get_is_capture_mode=lambda: False, _capturing=lambda: False)
+        with patch.dict(sys.modules, {"sglang.srt.mem_cache": SimpleNamespace(dsv41_request_window=runtime)}), patch.object(
+            torch.cuda, "Event", return_value=event
+        ), patch.object(
+            torch, "empty_like", side_effect=lambda t, **kw: torch.empty(t.shape, dtype=t.dtype)
+        ):
+            hook_mod.prepare_prefill_history(win)
+        pending = win._pending_history
+        pending.check(0)
+        self.assertNotIn(0, pending.unread)
+        with self.assertRaisesRegex(RuntimeError, "SWA history is missing"):
+            pending.check(1)
+        event.synchronize.assert_called_once()
+        with patch.object(hook_mod, "_IS_HCU", True):
+            hook_mod.around_reset(None, win, torch.tensor([0]))
+        self.assertIsNone(win._pending_history)
+        self.assertTrue(torch.all(win.tags[:, 0] == -1))
+
+    @unittest.skipUnless(torch.cuda.is_available(), "requires a device")
+    def test_masked_replay_copy_preserves_invalid_workspace_rows(self):
+        from sglang.kernels.ops.attention.dsv4.kv_layout import KVLayout
+        layout = KVLayout.V4
+        page = 4
+        size = page * (layout.data_bytes + layout.scale_bytes)
+        src = torch.arange(size, device="cuda").to(torch.uint8).reshape(1, size)
+        dst = torch.zeros_like(src)
+        expected = torch.zeros_like(src)
+        ids = torch.arange(3, device="cuda", dtype=torch.int32)
+        live = torch.tensor([False, True, False], device="cuda")
+        hook_mod.copy_packed_rows(src, expected, ids[1:2], ids[1:2], page_size=page, layout=layout)
+        hook_mod.copy_packed_rows(src, dst, ids, ids, page_size=page, layout=layout, valid=live)
+        torch.testing.assert_close(dst, expected)
+
     def test_40_layer_history_src_reused_once_per_step_and_bit_exact(self):
         if not torch.cuda.is_available():
             self.skipTest("requires HCU/CUDA device")

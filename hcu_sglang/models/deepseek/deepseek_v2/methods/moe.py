@@ -29,6 +29,10 @@ from sglang.srt import utils as U
 from hcu_sglang.models.deepseek.deepseek_v2.methods import moe_graph as G
 import sglang.srt.models.deepseek_v2 as N0
 from hcu_sglang.layers.fused_rms_quant import Int8PerTokenInput
+from hcu_sglang.multimodal.dsv41.vl_routing import (
+    batch_uses_vl_routing as _batch_uses_vl_routing,
+    vision_topk,
+)
 
 
 _logger = logging.getLogger(__name__)
@@ -470,9 +474,7 @@ def forward(
         if forward_batch is not None
         else None
     )
-    use_vision_topk = self.gate.e_score_correction_bias_vl is not None
-    if use_vision_topk and N0._is_hip:
-        use_vision_topk = N0._hip_moe.batch_has_images(forward_batch)
+    use_vision_topk = _batch_uses_vl_routing(self.gate, forward_batch)
     if not self._enable_a2a_moe:
         if self._can_dual_stream_graph(hidden_states):
             fwd = N0.get_forward()
@@ -619,11 +621,12 @@ def forward_normal(
         if router_logits_partials is not None:
             topk_kwargs["router_logits_partials"] = router_logits_partials
         if use_vision_topk:
-            topk_output = N0.vision_topk(
+            topk_output = vision_topk(
                 self,
                 router_logits,
                 input_ids_global,
                 num_token_non_padded=num_token_non_padded,
+                expert_location_dispatch_info=dispatch_info,
             )
         else:
             topk_output = self.topk(
@@ -810,8 +813,25 @@ def forward_deepep(
     )
 
     if hidden_states.shape[0] > 0:
-        # router_logits: (num_tokens, n_experts)
-        router_logits = self.gate(hidden_states, forward_batch=forward_batch)
+        use_vision_topk = _batch_uses_vl_routing(self.gate, forward_batch)
+        expert_location_dispatch_info = (
+            N0.ExpertLocationDispatchInfo.init_new(layer_id=self.layer_id)
+            if not self.is_nextn else None
+        )
+        fused_topk_output = (
+            self.topk.forward_hcu_mega_gate(
+                hidden_states, self.gate.weight,
+                getattr(forward_batch, "hcu_moe_valid_token_mask", None),
+                expert_location_dispatch_info=expert_location_dispatch_info,
+                num_token_non_padded=forward_batch.moe_num_token_non_padded(),
+            )
+            if C._is_hcu and not self.is_hash and not self.is_nextn and not use_vision_topk
+            else None
+        )
+        router_logits = (
+            fused_topk_output.router_logits if fused_topk_output is not None
+            else self.gate(hidden_states, forward_batch=forward_batch)
+        )
         if not sbo_enabled_flag and self.num_fused_shared_experts == 0:
             w4a8 = (
                 getattr(getattr(self.experts, "quant_method", None), "hcu_w4a8_hipc", False)
@@ -848,25 +868,23 @@ def forward_deepep(
             if getattr(self, "is_hash", False)
             else {}
         )
-        if self.gate.e_score_correction_bias_vl is not None:
-            topk_output = N0.vision_topk(
+        if fused_topk_output is not None:
+            topk_output = fused_topk_output
+            self.topk.record_mega_gate_output(topk_output)
+        elif use_vision_topk:
+            topk_output = vision_topk(
                 self,
                 router_logits,
                 input_ids_global,
                 num_token_non_padded=forward_batch.moe_num_token_non_padded(),
+                expert_location_dispatch_info=expert_location_dispatch_info,
             )
         else:
             topk_output = self.topk(
                 hidden_states,
                 router_logits,
                 num_token_non_padded=forward_batch.moe_num_token_non_padded(),
-                expert_location_dispatch_info=(
-                    N0.ExpertLocationDispatchInfo.init_new(
-                        layer_id=self.layer_id,
-                    )
-                    if not self.is_nextn
-                    else None
-                ),
+                expert_location_dispatch_info=expert_location_dispatch_info,
                 **topk_kwargs,
             )
     else:
@@ -1143,11 +1161,12 @@ def forward_normal_dual_stream(
         if router_logits_partials is not None:
             topk_kwargs["router_logits_partials"] = router_logits_partials
         if use_vision_topk:
-            topk_output = N0.vision_topk(
+            topk_output = vision_topk(
                 self,
                 router_logits,
                 input_ids_global,
                 num_token_non_padded=num_token_non_padded,
+                expert_location_dispatch_info=dispatch_info,
             )
         else:
             topk_output = self.topk(

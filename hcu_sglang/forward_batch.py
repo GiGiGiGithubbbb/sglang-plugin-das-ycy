@@ -160,6 +160,7 @@ class ForwardBatchMethods:
         if (
             model_runner.server_args.disaggregation_mode == "prefill"
             and N.get_parallel().attn_cp_size > 1
+            and (N.get_parallel().dp_size > 1 or N.get_parallel().attn_dp_size > 1)
         ):
             pd_hidden_capture_layer_ids = agree_pd_hidden_capture_layers(
                 model_runner,

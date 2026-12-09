@@ -1614,6 +1614,40 @@ class SchedulerDisaggregationPrefillMixin:
                 self._yield_gil_if_needed()
                 continue
             bootstrapped_reqs = self._admit_prefill_bootstrapped_reqs()
+            if (
+                globals().get("_is_hcu", False)
+                and not self._engine_paused
+                and len(self.result_queue) < 2
+                and self.waiting_queue
+                and not self.running_batch.reqs
+                and (
+                    self.disagg_prefill_bootstrap_queue.queue
+                    or received_inputs
+                    or bootstrapped_reqs
+                )
+            ):
+                target_tokens = self.chunked_prefill_size or self.max_prefill_tokens
+                idle_polls = 0
+                for _ in range(20):
+                    if sum(len(r.origin_input_ids) for r in self.waiting_queue) >= target_tokens:
+                        break
+                    time.sleep(0.001)
+                    extra_in = self.ingest_requests(
+                        stop_at_pause=waiting_for_batch_result
+                    )
+                    if self._engine_paused:
+                        break
+                    if extra_in:
+                        received_inputs = True
+                    extra_boot = self._admit_prefill_bootstrapped_reqs()
+                    if extra_boot:
+                        bootstrapped_reqs = bootstrapped_reqs + extra_boot
+                    if extra_in or extra_boot or self.disagg_prefill_bootstrap_queue.queue:
+                        idle_polls = 0
+                    else:
+                        idle_polls += 1
+                        if idle_polls >= 5:
+                            break
             # Resume batch creation on completion, new/ready requests, or an idle step.
             if not waiting_for_batch_result or received_inputs or bootstrapped_reqs:
                 skip_batch_creation = False
@@ -1671,6 +1705,15 @@ class SchedulerDisaggregationPrefillMixin:
                         continue
                 # Process the oldest batch result.
                 oldest_batch, oldest_batch_result = self.result_queue.popleft()
+                if self.disagg_prefill_inflight_queue and _is_hcu:
+                    parallel = get_parallel()
+                    if (parallel.pp_size == 1 and parallel.attn_dp_size == 1
+                            and parallel.attn_cp_size == self.tp_size > 1
+                            and get_disagg().disaggregation_transfer_backend == "mooncake"):
+                        from hcu_sglang.disagg.prefill_drain import poll_transfers_during_copy
+                        poll_transfers_during_copy(
+                            self, oldest_batch_result, batch_result_completion_status
+                        )
                 self.process_batch_result(oldest_batch, oldest_batch_result)
             elif batch is None and not self.last_batch:
                 # When the server is idle, do self-check and re-init some states

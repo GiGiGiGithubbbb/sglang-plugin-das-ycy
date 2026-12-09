@@ -657,21 +657,9 @@ def _run_mega_routed(
             None if getattr(moe.experts, "_skip_expert_location", False)
             else ExpertLocationDispatchInfo.init_new(layer_id=moe.layer_id)
         )
-        use_vision_topk = (
-            not moe.is_hash
-            and getattr(moe.gate, "e_score_correction_bias_vl", None) is not None
-        )
-        if use_vision_topk and _is_hcu and forward_batch is not None:
-            if (
-                forward_batch.forward_mode.is_extend_without_speculative()
-                and get_parallel().attn_dp_size == 1
-                and not get_is_capture_mode()
-                and forward_batch.input_embeds is None
-                and forward_batch.mm_input_embeds is None
-                and not forward_batch.contains_mm_inputs()
-            ):
-                use_vision_topk = False
-        if use_vision_topk:
+        from hcu_sglang.multimodal.dsv41.vl_routing import batch_uses_vl_routing
+
+        if not moe.is_hash and batch_uses_vl_routing(moe.gate, forward_batch):
             from hcu_sglang.multimodal.dsv41.vl_routing import vision_topk
 
             topk_output = vision_topk(

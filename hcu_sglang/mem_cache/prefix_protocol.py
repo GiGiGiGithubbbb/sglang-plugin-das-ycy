@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import dataclasses
 import types
+from contextvars import ContextVar
 from typing import Any, Optional, Callable
 import torch
 from sglang.srt.mem_cache import base_prefix_cache as B
@@ -413,6 +414,36 @@ class _SwaMethods:
         return effective_cache_len
 
 _REGISTERED = False
+_active_checkpoint = ContextVar("hcu_radix_checkpoint", default=None)
+
+
+def around_checkpoint_into_tree(original, cache, req, *, up_to: int, **kwargs):
+    if (
+        not getattr(cache, "decoder_swa_bounded_replay", False)
+        or cache.is_mamba_enabled
+        or not req.kv.cache_protected_len
+    ):
+        return original(cache, req, up_to=up_to, **kwargs)
+
+    token = _active_checkpoint.set((cache, req))
+    try:
+        return original(cache, req, up_to=up_to, **kwargs)
+    finally:
+        _active_checkpoint.reset(token)
+
+
+def around_match_tree(original, cache, params):
+    active = _active_checkpoint.get()
+    if (
+        active is not None
+        and active[0] is cache
+        and active[1] is params.req
+        and len(params.key) == params.req.kv.cache_protected_len
+        and not params.return_full_match
+        and cache.swa_reprefill_tail_tokens(params.req)
+    ):
+        params = dataclasses.replace(params, return_full_match=True)
+    return original(cache, params)
 
 
 def _bind(source, module, owner, name):
@@ -439,6 +470,11 @@ def register_hooks():
     global _REGISTERED
     if _REGISTERED or not is_hcu():
         return
+    from sglang.srt.plugins.hook_registry import HookRegistry, HookType
+
+    target = "sglang.srt.mem_cache.unified_radix_cache.UnifiedRadixCache"
+    HookRegistry.register(f"{target}.checkpoint_into_tree", around_checkpoint_into_tree, HookType.AROUND)
+    HookRegistry.register(f"{target}._match_tree", around_match_tree, HookType.AROUND)
     _extend_schema(B.MatchPrefixParams, _MatchPrefixParams)
     _extend_schema(B.InsertParams, _InsertParams)
     for module, owner, source in (

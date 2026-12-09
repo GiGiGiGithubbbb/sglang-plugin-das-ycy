@@ -184,8 +184,8 @@ def combine_topk_swa_indices(topk_indices: torch.Tensor, query_start_loc: torch.
     if _hcu_combine_topk_swa_indices is not None and swa_indices is None:
         _hcu_combine_topk_swa_indices(topk_indices, query_start_loc, query_pos, seq_lens, gather_lens, compressed_base, swa_base, combined_indices, combined_lens, window_size, compress_ratio, topk)
         return (combined_indices, combined_lens)
-    block_t = 2
-    _combine_topk_swa_indices_kernel[triton.cdiv(num_tokens, block_t),](combined_indices, combined_indices.stride(0), combined_lens, topk_indices, topk_indices.stride(0), query_start_loc, query_pos, seq_lens, gather_lens, compressed_base, swa_base, swa_indices, 0 if swa_indices is None else swa_indices.stride(0), swa_lengths, num_tokens, num_reqs, top_k=topk, EXPLICIT_SWA=swa_indices is not None, COMPRESS_RATIO=compress_ratio, WINDOW_SIZE=window_size, WIDTH=combined_topk, PADDED_WIDTH=triton.next_power_of_2(combined_topk), BLOCK_T=block_t, SEARCH_STEPS=max(num_reqs, 1).bit_length(), num_warps=2)
+    block_t = 8
+    _combine_topk_swa_indices_kernel[triton.cdiv(num_tokens, block_t),](combined_indices, combined_indices.stride(0), combined_lens, topk_indices, topk_indices.stride(0), query_start_loc, query_pos, seq_lens, gather_lens, compressed_base, swa_base, swa_indices, 0 if swa_indices is None else swa_indices.stride(0), swa_lengths, num_tokens, num_reqs, top_k=topk, EXPLICIT_SWA=swa_indices is not None, COMPRESS_RATIO=compress_ratio, WINDOW_SIZE=window_size, WIDTH=combined_topk, PADDED_WIDTH=triton.next_power_of_2(combined_topk), BLOCK_T=block_t, SEARCH_STEPS=max(num_reqs, 1).bit_length(), num_warps=4)
     return (combined_indices, combined_lens)
 
 def build_swa_token_ids(seq_lens: torch.Tensor, extend_seq_lens: torch.Tensor, req_pool_indices: torch.Tensor, req_to_token: torch.Tensor, full_to_swa: torch.Tensor, swa_window: int, total_swa: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:

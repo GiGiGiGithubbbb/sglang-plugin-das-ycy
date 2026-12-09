@@ -1,6 +1,7 @@
 """Legacy prefill CP helpers retained for HIP, NPU, and MUSA callers."""
 import functools
 from dataclasses import dataclass
+import functools
 from itertools import accumulate
 from typing import List
 import torch

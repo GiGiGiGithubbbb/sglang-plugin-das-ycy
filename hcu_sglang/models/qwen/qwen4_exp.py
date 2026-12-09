@@ -290,7 +290,8 @@ def consume_prefetched(layer, forward_batch):
     if layer._prefetch_state is None:
         raise RuntimeError("PLE prefetch state is missing")
     embeddings, semantic_tokens, physical_tokens = layer._prefetch_state
-    torch.cuda.current_stream().wait_stream(layer._prefetch_stream)
+    if not getattr(layer, "_hcu_qwen4_35b_single_stream", False):
+        torch.cuda.current_stream().wait_stream(layer._prefetch_stream)
     embeddings = layer.ple_embedding.ngram_embedding.reduce(embeddings)
     if not layer.ple_embedding._uses_per_row_scale():
         embeddings = layer.ple_embedding._scale_ple_embeddings(embeddings, embeddings.new_empty(0, dtype=torch.long))
@@ -329,6 +330,8 @@ def register_hooks():
     from hcu_sglang.models.qwen import ple, qsa, qsa_kv, qsa_prefill, qsa_select, qsa_tuning, qsa_tp_rows, qwen4_exp_mtp, fla_prefill, hc_mix, state_scatter
     from sglang.srt.plugins.hook_registry import HookRegistry, HookType
     from hcu_sglang.models.qwen import ple_activation, qsa_mtp_ring, qwen4_kv_fp4
+    from hcu_sglang.models.qwen import qwen4_single_stream
+    qwen4_single_stream.register_hooks()
     qsa_mtp_ring.register_hooks()
     qwen4_kv_fp4.register_hooks()
     def register(target, fn, kind=HookType.AROUND):

@@ -93,6 +93,20 @@ DTK 编译助手启动 Python 版 ninja 包装器时会再次触发解释器初�
 
 ## 验证记录
 
+### 2026-12-10 最新 release 组合候选
+
+plugin 以 `0e6cbbfa6f23a9a974988ec1116707a3779787b2` 为基点合并原非 PD
+02–09 批次；配套 adapter 以
+`8c161ec046c886d4a977d62e874a71141a7ea0a4` 为基点合并 native extend
+与验证修正。PD draft 不在范围内。实际检查为 L0 通过、950/950 Hook 应用、
+11 个设备模块 21 项通过、prefill sync CPU 7 项和四进程 Gloo 通过。
+
+完整 unittest 为 508 项、4 errors、14 skipped；四项错误在相同最新干净
+plugin 基点定向复现。当前 official 树的 multimodal platforms 未导出
+`current_platform`，因此相关错误仍按现状披露；下方 2026-12-07 记录属于旧
+组合的历史结果。此次没有重跑整模生成、准确率或性能，不能把历史服务数据
+转授给最新组合分支。
+
 2026-12-07，nmz26，既有 `sglang_0.5.22_ycy_minimaxm3`，Python 3.12。
 本轮日志与结果在外部执行证据目录保存，原失败与修正后的执行分别保留。
 

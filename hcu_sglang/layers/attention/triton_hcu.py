@@ -4,12 +4,23 @@ from __future__ import annotations
 
 import logging
 import os
+from typing import TYPE_CHECKING
+
+import torch
 
 from hcu_sglang.compat.aiter import install_aiter_compat
 
 install_aiter_compat()
 
 import sglang.srt.layers.attention.triton_backend as _upstream
+from sglang.srt.layers.attention.triton_backend import logit_capping_mod
+from sglang.srt.layers.radix_attention import AttentionType
+from sglang.srt.mem_cache.memory_pool import KVWriteLoc
+from sglang.srt.mem_cache.swa_memory_pool import SWAKVPool
+from sglang.srt.model_executor.forward_batch_info import ForwardBatch
+
+if TYPE_CHECKING:
+    from sglang.srt.layers.radix_attention import RadixAttention
 
 globals().update({name: value for name, value in vars(_upstream).items() if not name.startswith("__")})
 

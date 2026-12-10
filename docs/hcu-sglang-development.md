@@ -7941,6 +7941,16 @@ nmz26 / gfx938 / Python 3.12 / Torch 2.13.0 / HIP 7.2.26365 实际结果：
 本轮未重新运行完整模型生成、正式准确率或性能。2026-12-07 的 Channel-FP8
 IFB 结果保留为历史组合证据，不作为本次最新基点的性能验收；组件通过也不
 外推为 BF16/EAGLE3 整模或真实 PD 通过。
+
+### Quality Gate 静态导入修正
+
+组合 PR 的 Quality Gate 报告 `triton_hcu.py` 中动态注入名称为 F821。该模块
+运行时会从 official `triton_backend` 复制公开 globals，因此设备回归已执行成功；
+静态检查无法推断这些绑定。本次从同一 official 模块及其原依赖显式导入
+`torch`、attention 类型、KV pool/write metadata 和 forward batch 类型，保持
+grouped verify、AITER extend 和 official fallback 的运行逻辑不变。版权头扫描提示保留为来源
+复核项：已有第三方声明继续保留，无声明的迁入文件按来源合同与验证记录审查，
+不将第三方代码机械改记为 HYGON 原创。
 ## 2026-12-10 GLM-5.3 Flash FP8 0.5.18 对齐与评审缺陷修复
 
 基于 `release/sglang_v0.5.22`（`61e6930`，承接 `#138`），对照 `0.5.18` 参考源码与 `#138` 评审意见完成以下收敛对齐与边界修复（零 `hcu_ops`、零新增运行时注释/`noqa`、不破坏官方非 HCU 宿主行为）：

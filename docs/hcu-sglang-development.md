@@ -7913,8 +7913,9 @@ Graph forward 计数增加 30645，另有 15 次 decode_none，包含 seed/warmu
 
 ## 2026-12-10 MiniMax-M3 非 PD 组合上游候选
 
-本轮按一次评审的方式，将原 02–09 批次迁到最新 plugin release
-`0e6cbbfa6f23a9a974988ec1116707a3779787b2`。范围包括 Channel-FP8 IFB、
+本轮按一次评审的方式，将原 02–09 批次迁到 plugin release
+`0e6cbbfa6f23a9a974988ec1116707a3779787b2`，验证期间再同步到
+`112419012d06cd39e954c79290c5e2cb3563df21`。范围包括 Channel-FP8 IFB、
 query-sharded CP 与 FlashMLA prefill、page64/page128 grouped verify、EAGLE3
 Top1/multi-query、router GEMV、QKV/index projection fusion、prefill indexer 与
 调度行 all-gather；PD draft 批次仍不包含。共享 `__init__.py`、typed env、
@@ -7927,12 +7928,14 @@ MiniMax 专用新增文件与此前验证组合逐字节一致。
 `75f3f07937a3b8a8329a2f59db209e2e52310d66425fc2c4a0cf83493a4137f8`。
 nmz26 / gfx938 / Python 3.12 / Torch 2.13.0 / HIP 7.2.26365 实际结果：
 
-- L0 通过；真实 official loader 应用 950/950 Hook，0 skipped、0 unapplied。
+- L0 通过；同步最新 release 后真实 official loader 应用 964/964 Hook，
+  0 skipped、0 unapplied。
 - 11 个 MiniMax GPU/Graph 模块共 21 项通过，无失败或跳过。
 - prefill sync CPU 7 项通过；4 进程 Gloo 的 DP4、DP2/CP2、world reduction
   与非零全局 root subgroup 全部通过。
-- 完整 unittest 为 508 项、4 errors、14 skipped；同一最新干净 plugin 基点
-  定向复现相同四项错误：两个 GLM CP fixture 缺少 `get_parallel`、multimodal
+- 同步前完整 unittest 为 508 项、4 errors、14 skipped；同步最新 release 后为
+  528 项、4 errors、16 skipped，错误集合不变。同一干净 plugin 基点定向复现
+  相同四项错误：两个 GLM CP fixture 缺少 `get_parallel`、multimodal
   `current_platform` 导入失败、Mooncake 私有 helper 未定义。本组合未改这些路径。
 
 本轮未重新运行完整模型生成、正式准确率或性能。2026-12-07 的 Channel-FP8

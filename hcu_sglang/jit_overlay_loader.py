@@ -74,10 +74,11 @@ def _overlay_enabled() -> bool:
 
 def around_fast_topk_jit(original: Callable[..., Any], *args, **kwargs):
     files = kwargs.get("cuda_files")
-    if is_hcu() and files is not None and "elementwise/fast_topk.cuh" in files:
+    selected = {"elementwise/fast_topk.cuh", "kimi_k3/situ_and_mul.cuh"}
+    if is_hcu() and files and any(value in selected for value in files):
         kwargs["cuda_files"] = [
             str(_OVERLAY_ROOT / "csrc" / value)
-            if value == "elementwise/fast_topk.cuh" else value
+            if value in selected else value
             for value in files
         ]
     return original(*args, **kwargs)

@@ -420,6 +420,44 @@ _use_lightop_w4a8_marlin_moe = get_bool_env_var(
 _use_int4_w4a8 = get_bool_env_var("SGLANG_USE_INT4_W4A8")
 
 
+class KimiK3MixedQKVGMethod(SlimQuantW4A8Int8LinearMethod):
+    """Run per-channel INT8 QKV and the original floating-point gate separately."""
+
+    def create_weights(self, layer, input_size_per_partition, output_partition_sizes,
+                       input_size, output_size, params_dtype, **attrs):
+        if len(output_partition_sizes) != 4 or layer.parallel_group != "attn_tp":
+            raise ValueError("expected four KDA projections sharded by attention TP")
+        widths = output_partition_sizes
+        rank = get_parallel().attn_tp_rank
+        gate = torch.empty((widths[3], input_size_per_partition), dtype=params_dtype)
+        layer.register_buffer("k3_gate_weight", gate, persistent=False)
+
+        def load_shard(param, tensor, shard_id):
+            if shard_id not in range(4):
+                raise ValueError(f"invalid KDA shard {shard_id}")
+            width = widths[shard_id]
+            if shard_id == 3:
+                if param is not layer.weight or tensor.dtype != gate.dtype:
+                    raise ValueError("expected a floating-point gate weight")
+                dest = layer.k3_gate_weight
+            else:
+                dest = param.data.narrow(0, sum(widths[:shard_id]), width)
+                if param is layer.weight and tensor.dtype != torch.int8:
+                    raise ValueError("expected per-channel INT8 QKV weights")
+            part = tensor.narrow(0, rank * width, width)
+            dest.copy_(part.reshape_as(dest))
+
+        attrs["weight_loader"] = load_shard
+        super().create_weights(layer, input_size_per_partition, widths[:3],
+                               input_size, sum(layer.output_sizes[:3]), params_dtype, **attrs)
+
+    def apply(self, layer, x, bias=None, input_quant_args=None, **kwargs):
+        qkv = super().apply(layer, x, input_quant_args=input_quant_args, **kwargs)
+        gate = F.linear(x, layer.k3_gate_weight)
+        result = torch.cat((qkv, gate), dim=-1)
+        return result if bias is None else result + bias
+
+
 class MarlinMoeWorkspace:
     """
     Singleton manager for device-specific workspace buffers used by w4a8 Marlin-MoE.
@@ -963,6 +1001,12 @@ class SlimQuantW4A8Int8MarlinConfig(QuantizationConfig):
             # "re:" regexes). Layers matched by the ignore list keep the
             # unquantized path; anything else goes through the W4A8 linear
             # method.
+            if prefix.endswith(".self_attn.fused_qkvg_proj") and self.ignore:
+                base = prefix.rsplit(".", 1)[0]
+                skipped = [should_ignore_layer(f"{base}.{proj}_proj", self.ignore, {})
+                           for proj in ("q", "k", "v", "g")]
+                if skipped == [False, False, False, True]:
+                    return KimiK3MixedQKVGMethod(self)
             if self.ignore and should_ignore_layer(
                 layer_name=prefix,
                 ignore=self.ignore,

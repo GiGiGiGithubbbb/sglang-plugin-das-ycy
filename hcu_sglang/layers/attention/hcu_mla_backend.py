@@ -30,7 +30,7 @@ from hcu_sglang.layers.attention.hcu_mla_utils import (
 from sglang.srt.layers.attention.base_attn_backend import AttentionBackend
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch, ForwardMode
 from sglang.srt.model_executor.forward_context import get_token_to_kv_pool
-from sglang.srt.runtime_context import get_parallel
+from sglang.srt.runtime_context import get_parallel, get_spec
 from sglang.srt.utils import get_bool_env_var
 
 _use_fused_mla_cat = get_bool_env_var("SGLANG_USE_FUSED_MLA_CAT")
@@ -208,7 +208,7 @@ class HCUMLABackend(AttentionBackend):
         self.k_scale = torch.ones((1), dtype=torch.float32, device=self.device)
         self.q_scale = torch.ones((1), dtype=torch.float32, device=self.device)
         self.max_context_len = model_runner.model_config.context_len
-        self.num_draft_tokens = model_runner.server_args.speculative_num_draft_tokens
+        self.num_draft_tokens = get_spec().speculative_num_draft_tokens
 
         self.forward_metadata: Union[VllmMLADecodeMetadata] = None
         self.metadata_interface_arguments = len(

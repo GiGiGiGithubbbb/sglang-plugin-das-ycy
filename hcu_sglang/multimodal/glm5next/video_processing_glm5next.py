@@ -171,22 +171,33 @@ class Glm5nextVideoProcessor(BaseVideoProcessor):
             np.ndarray:
                 Indices to sample video frames.
         """
-        if metadata is None or getattr(metadata, "fps", None) is None:
+        if metadata is None or getattr(metadata, "fps", None) is None or metadata.fps <= 0:
             raise ValueError(
                 "Asked to sample frames per second but no video metadata was provided which is required when sampling in Glm5next. "
                 "Please pass in `VideoMetadata` object or set `do_sample_frames=False`"
             )
 
         total_frames = metadata.total_num_frames
+        if total_frames <= 0:
+            return np.array([], dtype=int)
         max_frame_idx = total_frames - 1
         duration = metadata.duration or round(max_frame_idx / metadata.fps) + 1
 
-        MAX_FRAME_COUNT_DYNAMIC = kwargs.get("max_frames") or self.max_frame_count_dynamic
+        MAX_FRAME_COUNT_DYNAMIC = kwargs.get("max_frames")
+        if MAX_FRAME_COUNT_DYNAMIC is None:
+            MAX_FRAME_COUNT_DYNAMIC = self.max_frame_count_dynamic
         effective_duration = duration
-        target_fps = kwargs.get("target_fps") or self.fps_interval
+        target_fps = kwargs.get("target_fps")
+        if target_fps is None:
+            target_fps = fps if fps is not None else (
+                self.fps_interval if self.fps_interval is not None else self.fps
+            )
+        if target_fps is None or target_fps <= 0:
+            raise ValueError("target_fps must be a positive number.")
 
-        extract_t = int(effective_duration * target_fps)
-        extract_t = min(extract_t, MAX_FRAME_COUNT_DYNAMIC)
+        extract_t = max(1, int(effective_duration * target_fps))
+        if MAX_FRAME_COUNT_DYNAMIC is not None:
+            extract_t = min(extract_t, MAX_FRAME_COUNT_DYNAMIC)
 
         duration_per_frame = 1 / metadata.fps
         timestamps = [i * duration_per_frame for i in range(total_frames)]
@@ -200,7 +211,8 @@ class Glm5nextVideoProcessor(BaseVideoProcessor):
         else:
             frame_indices = []
             current_second = 0
-            inv_fps = 1 / (self.temporal_patch_size * target_fps)
+            temporal_patch_size = kwargs.get("temporal_patch_size") or self.temporal_patch_size or 2
+            inv_fps = 1 / (temporal_patch_size * target_fps)
             for frame_index in range(total_frames):
                 if timestamps[frame_index] >= current_second:
                     current_second += inv_fps
@@ -223,7 +235,7 @@ class Glm5nextVideoProcessor(BaseVideoProcessor):
                 seen.add(idx)
                 uniq.append(idx)
 
-        if len(uniq) & 1:
+        if uniq and len(uniq) & 1:
             uniq.append(uniq[-1])
 
         return np.array(uniq)
@@ -262,8 +274,8 @@ class Glm5nextVideoProcessor(BaseVideoProcessor):
             num_frames, height, width = T, H, W
             if do_resize:
                 factor = temporal_patch_size * (patch_size * merge_size) ** 2
-                min_pixels = self.min_image_tokens * factor
-                max_pixels = self.max_image_tokens * factor
+                min_pixels = min_image_tokens * factor
+                max_pixels = max_image_tokens * factor
                 resized_height, resized_width = smart_resize(
                     t=num_frames,
                     h=height,
@@ -271,8 +283,8 @@ class Glm5nextVideoProcessor(BaseVideoProcessor):
                     t_factor=temporal_patch_size,
                     h_factor=patch_size * merge_size * patch_expand_factor,
                     w_factor=patch_size * merge_size * patch_expand_factor,
-                    min_pixels=min_image_tokens * factor,
-                    max_pixels=max_image_tokens * factor,
+                    min_pixels=min_pixels,
+                    max_pixels=max_pixels,
                 )
                 stacked_videos = stacked_videos.view(B * T, C, H, W)
                 stacked_videos = self._resize_or_pad(
@@ -303,7 +315,9 @@ class Glm5nextVideoProcessor(BaseVideoProcessor):
 
             # Check that videos have `num_frames` divisible by `temporal_patch_size`
             if patches.shape[1] % temporal_patch_size != 0:
-                repeats = patches[:, -1:].repeat(1, temporal_patch_size - 1, 1, 1, 1)
+                repeats = patches[:, -1:].repeat(
+                    1, temporal_patch_size - (patches.shape[1] % temporal_patch_size), 1, 1, 1
+                )
                 patches = torch.cat([patches, repeats], dim=1)
             batch_size, grid_t, channel = patches.shape[:3]
             grid_t = grid_t // temporal_patch_size

@@ -53,6 +53,7 @@ from .config_loading_glm5next import (
 )
 
 from .kwargs_fields_glm5next import _keyword_parameters, _loader_fields
+from .image_processing_glm5next import ResizeMode
 
 logger = logging.get_logger(__name__)
 
@@ -1045,7 +1046,11 @@ class Glm5nextVideosProcessorKwargs(VideosKwargs, total=False):
 class Glm5nextImagesKwargs(ImagesKwargs):
     patch_size: Optional[int]
     temporal_patch_size: Optional[int]
+    patch_expand_factor: Optional[int]
     merge_size: Optional[int]
+    min_image_tokens: Optional[int]
+    max_image_tokens: Optional[int]
+    resize_mode: Optional[ResizeMode]
 
 
 class Glm5nextProcessorKwargs(ProcessingKwargs, total=False):
@@ -1205,13 +1210,18 @@ class Glm5nextProcessor(ProcessorMixin):
             videos_inputs = self.video_processor(videos=videos, **output_kwargs["videos_kwargs"])
             # If user has not requested video metadata, pop it
             if "return_metadata" not in kwargs:
-                video_metadata = videos_inputs.pop("video_metadata")
+                video_metadata = videos_inputs.pop("video_metadata", None)
             else:
-                video_metadata = videos_inputs["video_metadata"]
+                video_metadata = videos_inputs.get("video_metadata")
             video_grid_thw = videos_inputs["video_grid_thw"]
         else:
             videos_inputs = {}
             video_grid_thw = None
+
+        return_tensors = output_kwargs["text_kwargs"].pop("return_tensors", None)
+        return_mm_token_type_ids = output_kwargs["text_kwargs"].pop("return_mm_token_type_ids", False)
+        if text is None:
+            return BatchFeature(data={**image_inputs, **videos_inputs}, tensor_type=return_tensors)
 
         if not isinstance(text, list):
             text = [text]
@@ -1235,15 +1245,21 @@ class Glm5nextProcessor(ProcessorMixin):
                     num_frames = video_grid_thw[video_index][0]
                     video_structure = ""
 
-                    metadata = video_metadata[video_index]
-                    if metadata.fps is None:
+                    metadata = (
+                        video_metadata[video_index]
+                        if video_metadata and video_index < len(video_metadata)
+                        else None
+                    )
+                    if metadata is None or getattr(metadata, "fps", None) is None:
                         logger.warning_once(
                             "SmolVLM requires frame timestamps to construct prompts, but the `fps` of the input video could not be inferred. "
                             "Probably `video_metadata` was missing from inputs and you passed pre-sampled frames. "
                             "Defaulting to `fps=24`. Please provide `video_metadata` for more accurate results."
                         )
-                    metadata.fps = 24 if metadata.fps is None else metadata.fps
-                    timestamps = metadata.timestamps[::2]  # mrope
+                    if metadata is not None and getattr(metadata, "fps", None) is None:
+                        metadata.fps = 24
+                    raw_timestamps = getattr(metadata, "timestamps", None)
+                    timestamps = raw_timestamps[::2] if raw_timestamps is not None else []
 
                     unique_timestamps = []
                     for idx in range(0, len(timestamps)):
@@ -1273,8 +1289,6 @@ class Glm5nextProcessor(ProcessorMixin):
         for i in range(len(text)):
             text[i] = text[i].replace("<|placeholder|>", self.image_token)
 
-        return_tensors = output_kwargs["text_kwargs"].pop("return_tensors", None)
-        return_mm_token_type_ids = output_kwargs["text_kwargs"].pop("return_mm_token_type_ids", False)
         text_inputs = self.tokenizer(text, **output_kwargs["text_kwargs"])
         self._check_special_mm_tokens(text, text_inputs, modalities=["image", "video"])
 
@@ -1300,7 +1314,7 @@ class Glm5nextProcessor(ProcessorMixin):
 
         vision_data = {}
         if image_sizes is not None:
-            images_kwargs = Glm5nextProcessorKwargs._defaults.get("images_kwargs", {})
+            images_kwargs = dict(Glm5nextProcessorKwargs._defaults.get("images_kwargs", {}))
             images_kwargs.update(kwargs)
             merge_size = images_kwargs.get("merge_size", None) or self.image_processor.merge_size
 
@@ -1312,8 +1326,9 @@ class Glm5nextProcessor(ProcessorMixin):
             vision_data.update({"num_image_tokens": num_image_tokens, "num_image_patches": num_image_patches})
 
         if video_sizes is not None:
-            videos_kwargs = Glm5nextProcessorKwargs._defaults.get("videos_kwargs", {})
+            videos_kwargs = dict(Glm5nextProcessorKwargs._defaults.get("videos_kwargs", {}))
             videos_kwargs.update(kwargs)
+            merge_size = videos_kwargs.get("merge_size", None) or self.video_processor.merge_size
             num_video_patches = [
                 self.video_processor.get_number_of_video_patches(*video_size, videos_kwargs)
                 for video_size in video_sizes

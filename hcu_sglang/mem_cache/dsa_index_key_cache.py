@@ -11,7 +11,10 @@ import torch
 from sglang.kernels.ops.attention.dsa import index_buf_accessor
 from sglang.srt.constants import GPU_MEMORY_TYPE_KV_CACHE
 
-from hcu_sglang.mem_cache.dsa_index_cache_mode import IndexKCacheMode
+from hcu_sglang.mem_cache.dsa_index_cache_mode import (
+    IndexKCacheMode,
+    create_index_k_int8_aliases,
+)
 from hcu_sglang.utils.detection import is_hcu_native_fp8_supported
 
 if TYPE_CHECKING:
@@ -172,6 +175,11 @@ class IndexKeyCache:
     def get_buffer(self, layer_id: int) -> torch.Tensor:
         return self.get_local_buffer(layer_id)
 
+    def _k_and_scale_reader(self):
+        if self.pool.use_int8_index_k_cache or self._hcu_linear_fp8_index_cache:
+            return index_buf_accessor.GetKAndS.triton
+        return index_buf_accessor.GetKAndS.execute
+
     def get_k_and_scale(
         self,
         layer_id: int,
@@ -181,11 +189,7 @@ class IndexKeyCache:
         max_seq_len: int,
     ):
         buf = self.get_buffer(layer_id)
-        getter = (
-            index_buf_accessor.GetKAndS.triton
-            if self._hcu_linear_fp8_index_cache
-            else index_buf_accessor.GetKAndS.execute
-        )
+        getter = self._k_and_scale_reader()
         return getter(
             self.pool,
             buf,
@@ -205,6 +209,16 @@ class IndexKeyCache:
         buf = self._kernel_view(
             self.buffer[self.pool._get_indexer_cache_index(layer_id)]
         )
+        self._store_quantized_buffer(buf, loc, index_k, index_k_scale)
+
+    def _store_quantized_buffer(self, buf, loc, index_k, index_k_scale):
+        if self.pool.use_int8_index_k_cache:
+            keys, scales = create_index_k_int8_aliases(buf)
+            pages = loc // self.pool.index_page_size
+            offsets = loc % self.pool.index_page_size
+            keys[pages, offsets] = index_k.view(torch.int8)
+            scales[pages, offsets] = index_k_scale.reshape(-1)
+            return
         if self._hcu_linear_fp8_index_cache:
             _set_linear_k_and_scale(buf, loc, index_k, index_k_scale)
             return

@@ -956,7 +956,21 @@
     "sglang.srt.utils.numa_utils._is_numa_available",
     "sglang.srt.utils.numa_utils._query_numa_node_for_gpu",
     "sglang.srt.weight_cache.ipc_loader.IpcModelLoader.load_model",
-    "uvicorn.run"
+    "uvicorn.run",
+    "sglang.srt.layers.attention.dsa.dsa_indexer_kpool.IndexerKPool",
+    "sglang.srt.layers.attention.dsa.kpool_fp8_index.gather_index_k_scale_prefix_into",
+    "sglang.srt.layers.attention.dsa.kpool_fp8_index.kpool_assemble_softmax_rotate_write_cache",
+    "sglang.srt.layers.attention.dsa.kpool_fp8_index.kpool_decode_update_and_maybe_write_cache",
+    "sglang.srt.layers.attention.dsa.kpool_fp8_index.kpool_softmax_rotate_write_cache",
+    "sglang.srt.layers.attention.dsa.kpool_fp8_index.kpool_write_tail_and_maybe_compress",
+    "sglang.srt.managers.scheduler_components.weight_updater.SchedulerWeightUpdaterManager.begin_weight_update",
+    "sglang.srt.managers.scheduler_components.weight_updater.SchedulerWeightUpdaterManager.update_weights_from_disk",
+    "sglang.srt.managers.scheduler_components.weight_updater.SchedulerWeightUpdaterManager.update_weights_from_distributed",
+    "sglang.srt.managers.scheduler_components.weight_updater.SchedulerWeightUpdaterManager.update_weights_from_ipc",
+    "sglang.srt.managers.scheduler_components.weight_updater.SchedulerWeightUpdaterManager.update_weights_from_tensor",
+    "sglang.srt.model_executor.model_runner_components.weight_updater._unsupported_derived_weight_cache_error",
+    "sglang.srt.model_loader.loader.DefaultModelLoader._get_all_weights",
+    "sglang.srt.models.deepseek_v2.IndexerKPool"
   ],
   "named_resolution_hooks": [
     "handle_a2a_moe",

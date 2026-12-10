@@ -86,11 +86,12 @@ def __init__(
     assert self.page_size % index_kpool == 0, (
         f"page_size {self.page_size} must be a multiple of index_kpool {index_kpool}"
     )
-    use_hcu_legacy_index_page = _is_hcu and self.page_size == K.INDEX_K_PAGE_SIZE
-    self.index_page_size = (
-        self.page_size // dcp_size
-        if hcu_sharded_draft
-        else self.page_size if use_hcu_legacy_index_page else self.page_size // index_kpool
+    self.index_page_size = K.get_dsa_index_page_size(
+        self.page_size,
+        index_kpool,
+        hcu_device=_is_hcu,
+        dcp_size=dcp_size,
+        dcp_replicated=hcu_sharded_draft or dcp_replicated,
     )
     layer_range = range(self.start_layer, self.start_layer + self.layer_num)
     if skip_topk_layers is not None and len(skip_topk_layers) != self.layer_num:
@@ -132,8 +133,6 @@ def __init__(
     )
     if len(self.skip_topk_layers) != self.layer_num:
         raise ValueError("skip_topk_layers must have one entry per local layer")
-    if dcp_replicated and not _is_hcu:
-        self.index_page_size //= N.get_parallel().attn_dcp_size
     if index_buf_size is None:
         index_buf_size = (
             size
@@ -149,8 +148,13 @@ def __init__(
     self.index_buf_size = index_buf_size
     # num head == 1 and head dim == 128 for index_k in DSA
     assert index_head_dim == 128
-    self.index_k_cache_mode = K.resolve_index_k_cache_mode(
-        dtype, self.index_page_size, index_head_dim
+    self.index_k_cache_mode = K.resolve_dsa_index_k_cache_mode(
+        dtype,
+        self.page_size,
+        self.index_page_size,
+        index_head_dim,
+        index_kpool=index_kpool,
+        index_kpool_compress=index_kpool_compress,
     )
     self.use_fp8_index_k_cache = (
         self.index_k_cache_mode is K.IndexKCacheMode.FP8_SCALED
@@ -600,7 +604,7 @@ def get_index_k_scale_buffer(
              k_fp8: (seq_len, index_head_dim), uint8
              k_scale: (seq_len, 4), uint8
     """
-    assert self.use_fp8_index_k_cache, "FP8 index K cache is not enabled"
+    assert self.use_scaled_index_k_cache, "FP8 index K cache is not enabled"
     return self.index_key_cache.get_k_and_scale(
         layer_id, seq_len_tensor, page_indices, seq_len_sum, max_seq_len
     )
@@ -612,7 +616,7 @@ def set_index_k_scale_buffer(
     index_k: N.torch.Tensor,
     index_k_scale: N.torch.Tensor,
 ) -> None:
-    assert self.use_fp8_index_k_cache, "FP8 index K cache is not enabled"
+    assert self.use_scaled_index_k_cache, "Scaled index K cache is not enabled"
     self.index_key_cache.store_quantized(layer_id, loc, index_k, index_k_scale)
 
 def set_index_k_int8_buffer(

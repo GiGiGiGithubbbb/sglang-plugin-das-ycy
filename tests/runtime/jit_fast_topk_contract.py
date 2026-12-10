@@ -52,6 +52,14 @@ class FastTopKBuildTests(unittest.TestCase):
             spec = self.capture(cuda_files=['deepseek_v4/c_plan.cuh'])
         self.assertNotEqual(Path(spec.cuda_files[0]), C._OVERLAY_ROOT / 'csrc/deepseek_v4/c_plan.cuh')
 
+    def test_kimi_situ_uses_the_hcu_header_only_on_hcu(self):
+        source = 'kimi_k3/situ_and_mul.cuh'
+        overlay = C._OVERLAY_ROOT / 'csrc' / source
+        self.assertTrue(overlay.is_file())
+        for is_hcu in (False, True):
+            with self.subTest(is_hcu=is_hcu), patch.object(C, 'is_hcu', return_value=is_hcu):
+                self.assertEqual(Path(self.capture(cuda_files=[source]).cuda_files[0]) == overlay, is_hcu)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -94,16 +94,63 @@ def resolve_index_k_cache_mode(
     return IndexKCacheMode.BF16
 
 
+def get_dsa_index_page_size(
+    pool_page_size: int,
+    index_kpool: int,
+    *,
+    hcu_device: bool,
+    dcp_size: int,
+    dcp_replicated: bool,
+) -> int:
+    if hcu_device:
+        if dcp_replicated and dcp_size > 1:
+            return pool_page_size // dcp_size
+        if pool_page_size == INDEX_K_PAGE_SIZE:
+            return pool_page_size
+    index_page_size = pool_page_size // index_kpool
+    return index_page_size // dcp_size if dcp_replicated else index_page_size
+
+
+def resolve_dsa_index_k_cache_mode(
+    dtype: torch.dtype,
+    pool_page_size: int,
+    index_page_size: int,
+    index_head_dim: int,
+    *,
+    index_kpool: int,
+    index_kpool_compress: bool,
+) -> IndexKCacheMode:
+    use_kpool_int8 = (
+        index_kpool > 1
+        and index_kpool_compress
+        and pool_page_size == index_kpool * index_page_size
+        and index_page_size == INDEX_K_PAGE_SIZE
+        and is_hcu_gfx936()
+    )
+    return resolve_index_k_cache_mode(
+        dtype,
+        index_page_size,
+        index_head_dim,
+        int8_enabled=True if use_kpool_int8 else None,
+    )
+
+
 def index_k_cache_bytes_per_token(mode: IndexKCacheMode) -> int:
     if mode is IndexKCacheMode.BF16:
         return INDEX_K_HEAD_DIM * torch.bfloat16.itemsize
     return INDEX_K_BYTES_PER_TOKEN
 
 
-def index_k_workspace_bytes_per_token(mode: IndexKCacheMode) -> float:
+def index_k_workspace_bytes_per_token(
+    mode: IndexKCacheMode, *, pool_page_size: int = INDEX_K_PAGE_SIZE
+) -> float:
     """Return the shared workspace and page-claim reservation for INT8."""
     if mode is IndexKCacheMode.INT8_SCALED:
-        return INDEX_K_HEAD_DIM * torch.bfloat16.itemsize + 4 / INDEX_K_PAGE_SIZE
+        page_bytes = (
+            INDEX_K_PAGE_SIZE * INDEX_K_HEAD_DIM * torch.bfloat16.itemsize
+            + torch.int32.itemsize
+        )
+        return page_bytes / pool_page_size
     return 0.0
 
 

@@ -5,14 +5,22 @@ import torch
 from sglang.srt.environ import envs
 
 
-def initialize_pool(pool):
-    if not (
-        envs.SGLANG_KDA_REPLAYSSM_DEFER_COMMIT.get()
-        and pool.use_hcu_kda_replayssm
-    ):
+def initialize_pool(
+    pool,
+    *,
+    speculative_num_draft_tokens=None,
+    speculative_eagle_topk=None,
+):
+    if not envs.SGLANG_KDA_REPLAYSSM_DEFER_COMMIT.get():
         return
+    if not pool.use_hcu_kda_replayssm:
+        raise ValueError("Deferred KDA ReplaySSM requires the HCU KDA backend")
     if not envs.SGLANG_KDA_USE_TILELANG_VERIFY.get():
         raise ValueError("Deferred KDA ReplaySSM requires SGLANG_KDA_USE_TILELANG_VERIFY")
+    if speculative_eagle_topk not in (None, 1):
+        raise ValueError("Deferred KDA ReplaySSM requires speculative_eagle_topk == 1")
+    if speculative_num_draft_tokens is None or not (2 <= speculative_num_draft_tokens <= 8):
+        raise ValueError("Deferred KDA ReplaySSM requires 2 <= draft_tokens <= 8")
     state = pool.mamba_cache
     slots = state.temporal.shape[1]
     if state.replayssm_rawv.shape[1] != slots:
@@ -73,7 +81,7 @@ def around_forward_raw(original, runner, forward_batch, *args, **kwargs):
         reset_pending(pool)
         mode = forward_batch.forward_mode
         req_indices = forward_batch.req_pool_indices
-        if (mode.is_decode() or mode.is_extend_without_speculative()) and req_indices.numel():
+        if (not mode.is_target_verify() and not mode.is_idle()) and req_indices.numel():
             slots = req_pool.translate_mamba_indices(req_pool.get_mamba_indices(req_indices))
             flush_pending(pool, slots)
     return original(runner, forward_batch, *args, **kwargs)

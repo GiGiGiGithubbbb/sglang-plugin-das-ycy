@@ -20,6 +20,7 @@ def after_init_draft_attention_backend(result, worker):
         is_glm5_flash_channel_fp8,
     )
     from hcu_sglang.layers.attention.current_dsa.backend import DeepseekSparseAttnBackend
+    from hcu_sglang.speculative_vp.config import vp_size
 
     backend = worker.draft_extend_attn_backend
     if not isinstance(backend, DeepseekSparseAttnBackend):
@@ -33,6 +34,7 @@ def after_init_draft_attention_backend(result, worker):
         and args.speculative_algorithm == "EAGLE"
         and worker.topk == 1
         and getattr(worker, "draft_lm_head_vp", None) is None
+        and vp_size(args) == 1
         and not get_spec().speculative_use_rejection_sampling
     ):
         target = worker.target_worker.model_runner
@@ -78,3 +80,25 @@ def register_hooks():
             around_kpool_head_gate,
             HookType.AROUND,
         )
+
+    from hcu_sglang.layers.attention.current_dsa import kpool_indexer, kpool_int8_kernels
+    for target in (
+        "sglang.srt.layers.attention.dsa.dsa_indexer_kpool.IndexerKPool",
+        "sglang.srt.models.deepseek_v2.IndexerKPool",
+    ):
+        HookRegistry.register(target, kpool_indexer.IndexerKPool, HookType.REPLACE)
+    for name in (
+        "gather_index_k_scale_prefix_into",
+        "kpool_softmax_rotate_write_cache",
+        "kpool_decode_update_and_maybe_write_cache",
+        "kpool_assemble_softmax_rotate_write_cache",
+        "kpool_write_tail_and_maybe_compress",
+    ):
+        def dispatch(original, *args, _name=name, **kwargs):
+            pool = kwargs.get("pool", args[0] if args else None)
+            if kpool_indexer.uses_int8_index_k_cache(pool):
+                return getattr(kpool_int8_kernels, _name)(*args, **kwargs)
+            return original(*args, **kwargs)
+        HookRegistry.register(
+            "sglang.srt.layers.attention.dsa.kpool_fp8_index." + name,
+            dispatch, HookType.AROUND)

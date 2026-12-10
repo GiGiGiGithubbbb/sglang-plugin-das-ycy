@@ -357,6 +357,7 @@ class Glm5nextImageProcessor(BaseImageProcessor):
         image_std: Optional[Union[float, list[float]]] = None,
         patch_size: Optional[int] = None,
         temporal_patch_size: Optional[int] = None,
+        patch_expand_factor: Optional[int] = None,
         merge_size: Optional[int] = None,
         resize_mode: ResizeMode = "pad",
         do_convert_rgb: Optional[bool] = None,
@@ -414,6 +415,11 @@ class Glm5nextImageProcessor(BaseImageProcessor):
         max_image_tokens = (
             max_image_tokens if max_image_tokens is not None else self.max_image_tokens
         )
+        patch_expand_factor = (
+            patch_expand_factor
+            if patch_expand_factor is not None
+            else self.patch_expand_factor
+        )
 
         if do_convert_rgb:
             images = [convert_to_rgb(image) for image in images]
@@ -430,24 +436,24 @@ class Glm5nextImageProcessor(BaseImageProcessor):
             # We assume that all images have the same channel dimension format.
             input_data_format = infer_channel_dimension_format(images[0])
 
-        height, width = get_image_size(images[0], channel_dim=input_data_format)
-        resized_height, resized_width = height, width
         processed_images = []
 
         for image in images:
+            height, width = get_image_size(image, channel_dim=input_data_format)
+            resized_height, resized_width = height, width
             if do_resize:
                 factor = patch_size ** 2 * merge_size ** 2 * temporal_patch_size
-                min_pixels = self.min_image_tokens * factor
-                max_pixels = self.max_image_tokens * factor
+                min_pixels = min_image_tokens * factor
+                max_pixels = max_image_tokens * factor
                 resized_height, resized_width = smart_resize(
                     t=temporal_patch_size,
                     h=height,
                     w=width,
                     t_factor=temporal_patch_size,
-                    h_factor=patch_size * merge_size * self.patch_expand_factor,
-                    w_factor=patch_size * merge_size * self.patch_expand_factor,
-                    min_pixels=min_image_tokens * factor,
-                    max_pixels=max_image_tokens * factor,
+                    h_factor=patch_size * merge_size * patch_expand_factor,
+                    w_factor=patch_size * merge_size * patch_expand_factor,
+                    min_pixels=min_pixels,
+                    max_pixels=max_pixels,
                 )
                 image = self._resize_or_pad(
                     image=image,
@@ -630,6 +636,7 @@ class Glm5nextImageProcessor(BaseImageProcessor):
                     image_std=image_std,
                     patch_size=patch_size,
                     temporal_patch_size=temporal_patch_size,
+                    patch_expand_factor=patch_expand_factor,
                     merge_size=merge_size,
                     resize_mode=resize_mode,
                     data_format=data_format,
@@ -660,19 +667,22 @@ class Glm5nextImageProcessor(BaseImageProcessor):
         Returns:
             `int`: Number of image patches per image.
         """
+        images_kwargs = images_kwargs or {}
         patch_size = images_kwargs.get("patch_size", self.patch_size)
+        temporal_patch_size = images_kwargs.get("temporal_patch_size", self.temporal_patch_size)
+        patch_expand_factor = images_kwargs.get("patch_expand_factor", self.patch_expand_factor)
         merge_size = images_kwargs.get("merge_size", self.merge_size)
         min_image_tokens = images_kwargs.get("min_image_tokens", self.min_image_tokens)
         max_image_tokens = images_kwargs.get("max_image_tokens", self.max_image_tokens)
 
-        factor = patch_size ** 2 * merge_size ** 2 * self.temporal_patch_size
+        factor = patch_size ** 2 * merge_size ** 2 * temporal_patch_size
         resized_height, resized_width = smart_resize(
-            t=self.temporal_patch_size,
+            t=temporal_patch_size,
             h=height,
             w=width,
-            t_factor=self.temporal_patch_size,
-            h_factor=patch_size * merge_size * self.patch_expand_factor,
-            w_factor=patch_size * merge_size * self.patch_expand_factor,
+            t_factor=temporal_patch_size,
+            h_factor=patch_size * merge_size * patch_expand_factor,
+            w_factor=patch_size * merge_size * patch_expand_factor,
             min_pixels=min_image_tokens * factor,
             max_pixels=max_image_tokens * factor,
         )
@@ -723,6 +733,7 @@ class Glm5nextImageProcessorFast(BaseImageProcessorFast):
     do_convert_rgb = True
     patch_size = None
     temporal_patch_size = None
+    patch_expand_factor = None
     merge_size = None
     min_image_tokens = None
     max_image_tokens = None
@@ -818,6 +829,11 @@ class Glm5nextImageProcessorFast(BaseImageProcessorFast):
         max_image_tokens = (
             max_image_tokens if max_image_tokens is not None else self.max_image_tokens
         )
+        patch_expand_factor = (
+            patch_expand_factor
+            if patch_expand_factor is not None
+            else self.patch_expand_factor
+        )
         grouped_images, grouped_images_index = group_images_by_shape(images, disable_grouping=disable_grouping)
         resized_images_grouped = {}
         # assert patch_expand_factor == 4, f"current version patch_expand_factor must be 4, the patch_expand_factor value is {patch_expand_factor}"
@@ -825,8 +841,8 @@ class Glm5nextImageProcessorFast(BaseImageProcessorFast):
             height, width = stacked_images.shape[-2:]
             if do_resize:
                 factor = patch_size ** 2 * merge_size ** 2 * temporal_patch_size
-                min_pixels = self.min_image_tokens * factor
-                max_pixels = self.max_image_tokens * factor
+                min_pixels = min_image_tokens * factor
+                max_pixels = max_image_tokens * factor
                 resized_height, resized_width = smart_resize(
                     t=temporal_patch_size,
                     h=height,
@@ -834,8 +850,8 @@ class Glm5nextImageProcessorFast(BaseImageProcessorFast):
                     t_factor=temporal_patch_size,
                     h_factor=patch_size * merge_size * patch_expand_factor,
                     w_factor=patch_size * merge_size * patch_expand_factor,
-                    min_pixels=min_image_tokens * factor,
-                    max_pixels=max_image_tokens * factor,
+                    min_pixels=min_pixels,
+                    max_pixels=max_pixels,
                 )
                 stacked_images = self._resize_or_pad(
                     stacked_images=stacked_images,

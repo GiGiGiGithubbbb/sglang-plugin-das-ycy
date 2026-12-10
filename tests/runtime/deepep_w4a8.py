@@ -280,7 +280,7 @@ class DeepEPW4A8Tests(unittest.TestCase):
             quant_config=object(),
             quant_method=SimpleNamespace(hcu_w4a8_hipc=True),
             _hcu_slimquant_w4a8_contiguous_hipc=True,
-            moe_runner_config=SimpleNamespace(swiglu_limit=None),
+            moe_runner_config=SimpleNamespace(activation="silu", swiglu_limit=None),
             w13_weight=torch.empty(2, 8, 4, dtype=torch.int8),
             w13_weight_scale=torch.ones(2, 8, 1),
             w2_weight=torch.empty(2, 8, 2, dtype=torch.int8),

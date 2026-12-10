@@ -107,8 +107,22 @@ def configure_hipc(layer, *, masked, contiguous):
             "SlimQuant W4A8 masked HIPC requires DeepEP INT8 dispatch, but "
             + (deepep_current.deepep_ll_dispatch_abi_error() or "the quant_type ABI is unavailable")
         )
-    if layer.moe_runner_config.activation != "silu":
-        raise RuntimeError("SlimQuant W4A8 HIPC currently requires SiLU")
+    config = layer.moe_runner_config
+    if config.activation not in ("silu", "situ"):
+        raise RuntimeError(f"Unsupported SlimQuant W4A8 HIPC activation: {config.activation}")
+    if config.activation == "situ":
+        import lightop
+
+        for enabled, kernel in (
+            (masked, "fuse_situ_mul_quant_ep"),
+            (contiguous, "fuse_situ_mul_quant_contiguous"),
+        ):
+            if enabled and not callable(getattr(lightop, kernel, None)):
+                raise RuntimeError(f"SlimQuant W4A8 SiTU requires lightop.{kernel}")
+        if not all(value is not None and value > 0 for value in (
+            config.gemm1_alpha, config.gemm1_clamp_limit,
+        )):
+            raise ValueError("SiTU requires positive gemm1_alpha and gemm1_clamp_limit")
 
     import deepgemm
 
@@ -164,8 +178,9 @@ def run_masked_moe_core(layer, dispatch):
     x, scales, topk_ids, topk_weights, masked_m, expected_m = dispatch
     if x.dtype != torch.int8 or scales is None or scales.dtype != torch.float32:
         raise RuntimeError("SlimQuant W4A8 masked HIPC requires INT8 activations and FP32 scales")
-    if layer.moe_runner_config.activation != "silu":
-        raise ValueError("W4A8 masked HIPC requires SiLU")
+    config = layer.moe_runner_config
+    if config.activation not in ("silu", "situ"):
+        raise ValueError(f"Unsupported W4A8 masked HIPC activation: {config.activation}")
     if (
         x.ndim != 3 or scales.shape != (*x.shape[:-1], 1)
         or not x.is_contiguous() or not scales.is_contiguous()
@@ -208,8 +223,15 @@ def run_masked_moe_core(layer, dispatch):
         if widths is not None:
             gateup = gateup[..., : widths[0]].contiguous()
 
-        limit = layer.moe_runner_config.swiglu_limit
-        if limit is None:
+        limit = config.swiglu_limit
+        if config.activation == "situ":
+            from lightop import fuse_situ_mul_quant_ep
+
+            quantized = fuse_situ_mul_quant_ep(
+                gateup, masked_m, config.gemm1_alpha, config.gemm1_clamp_limit,
+                expect_m=expected_m,
+            )
+        elif limit is None:
             quantized = fuse_silu_mul_quant_ep(
                 gateup, tokens_per_expert=masked_m, expect_m=expected_m
             )
@@ -322,12 +344,17 @@ def run_contiguous_moe_core(layer, dispatch):
         if widths is not None:
             gateup = gateup[:, : widths[0]].contiguous()
 
-        limit = layer.moe_runner_config.swiglu_limit
-        quantized = (
-            fuse_silu_mul_quant(gateup)
-            if limit is None
-            else _fuse_silu_mul_clamp_quant(gateup, limit)
-        )
+        config = layer.moe_runner_config
+        if config.activation == "situ":
+            from lightop import fuse_situ_mul_quant_contiguous
+
+            quantized = fuse_situ_mul_quant_contiguous(
+                gateup, config.gemm1_alpha, config.gemm1_clamp_limit,
+            )
+        elif config.swiglu_limit is None:
+            quantized = fuse_silu_mul_quant(gateup)
+        else:
+            quantized = _fuse_silu_mul_clamp_quant(gateup, config.swiglu_limit)
         del gateup
         quantized = _pad_intermediate(
             quantized, getattr(layer, "w4a8_padded_intermediate_size", quantized[0].shape[-1])

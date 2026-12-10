@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sys
-from functools import cache
+from functools import cache, partial
 from typing import Any, Callable
 
 
@@ -132,7 +132,11 @@ def around_get_quantization_config(
 
 def around_verify_quantization(original: Callable[..., Any], model_config):
     install_quantization_method()
-    if getattr(model_config, "quantization", None) not in _HCU_QUANTIZATION_NAMES:
+    name = getattr(model_config, "quantization", None)
+    if name is None:
+        metadata = getattr(model_config, "hf_quant_config", None) or {}
+        name = metadata.get("quant_method")
+    if not isinstance(name, str) or name.lower() not in _HCU_QUANTIZATION_NAMES:
         return original(model_config)
 
     module = sys.modules.get("sglang.srt.configs.model_config")
@@ -145,6 +149,69 @@ def around_verify_quantization(original: Callable[..., Any], model_config):
         return original(model_config)
     finally:
         module.is_hip = original_is_hip
+
+
+def _select_glm5next_weights(weights, model):
+    model_types = {(cls.__module__, cls.__name__) for cls in type(model).__mro__}
+    if (
+        "sglang.srt.models.glm5_next_nextn",
+        "Glm5NextForConditionalGenerationNextN",
+    ) in model_types:
+        layer_id = model.config.num_hidden_layers
+        prefixes = (
+            f"model.layers.{layer_id}.",
+            f"model.language_model.layers.{layer_id}.",
+        )
+        return ((name, tensor) for name, tensor in weights if name.startswith(prefixes))
+    if (
+        "sglang.srt.models.glm5_next",
+        "Glm5NextForConditionalGeneration",
+    ) in model_types:
+        if getattr(model, "encoder_only", False):
+            return ((name, tensor) for name, tensor in weights if "visual" in name)
+        if getattr(model, "language_only", False):
+            return ((name, tensor) for name, tensor in weights if "visual" not in name)
+    return weights
+
+
+def around_get_all_weights(original, loader, model_config, model):
+    weights = original(loader, model_config, model)
+    quant_config = getattr(model, "quant_config", None)
+    converter = getattr(quant_config, "convert_weights", None)
+    if (
+        type(quant_config).__module__.startswith("hcu_sglang.layers.quantization.")
+        and callable(converter)
+    ):
+        return converter(_select_glm5next_weights(weights, model))
+    return weights
+
+
+def _slimquant_online_update_error(model):
+    config = getattr(model, "quant_config", None)
+    if (
+        type(config).__module__.startswith("hcu_sglang.layers.quantization.")
+        and getattr(config, "get_name", lambda: None)() == SLIMQUANT_NAME
+    ):
+        return (
+            "Online weight updates are unsupported for the HCU SlimQuant provider; "
+            "restart the service with the new checkpoint."
+        )
+    return None
+
+
+def around_derived_weight_cache_error(original, model=None):
+    return _slimquant_online_update_error(model) or original(model)
+
+
+def around_scheduler_weight_update(original, scheduler, recv_req, *, response_name):
+    for role, runner in scheduler._select_runners(getattr(recv_req, "selector", "all")):
+        error = _slimquant_online_update_error(runner.weight_updater.get_model())
+        if error is not None:
+            from sglang.srt.managers import io_struct
+
+            response_type = getattr(io_struct, response_name)
+            return response_type(success=False, message=f"{role}: {error}")
+    return original(scheduler, recv_req)
 
 
 def register_hooks() -> None:
@@ -160,3 +227,27 @@ def register_hooks() -> None:
         around_verify_quantization,
         HookType.AROUND,
     )
+    HookRegistry.register(
+        "sglang.srt.model_loader.loader.DefaultModelLoader._get_all_weights",
+        around_get_all_weights,
+        HookType.AROUND,
+    )
+    HookRegistry.register(
+        "sglang.srt.model_executor.model_runner_components.weight_updater."
+        "_unsupported_derived_weight_cache_error",
+        around_derived_weight_cache_error,
+        HookType.AROUND,
+    )
+    for method, response in (
+        ("update_weights_from_disk", "UpdateWeightFromDiskReqOutput"),
+        ("update_weights_from_tensor", "UpdateWeightsFromTensorReqOutput"),
+        ("update_weights_from_distributed", "UpdateWeightsFromDistributedReqOutput"),
+        ("update_weights_from_ipc", "UpdateWeightsFromIPCReqOutput"),
+        ("begin_weight_update", "BeginWeightUpdateReqOutput"),
+    ):
+        HookRegistry.register(
+            "sglang.srt.managers.scheduler_components.weight_updater."
+            f"SchedulerWeightUpdaterManager.{method}",
+            partial(around_scheduler_weight_update, response_name=response),
+            HookType.AROUND,
+        )

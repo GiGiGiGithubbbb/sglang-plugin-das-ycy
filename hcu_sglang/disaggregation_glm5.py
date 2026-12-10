@@ -105,8 +105,16 @@ def around_send_extra(original, manager, req, indices, executor, info=None):
     dst_index = resolve_state_component_dst_index(
         state_types, info.dst_state_types, mamba_index
     )
-    src_dims = manager.kv_args.state_dim_per_tensor[mamba_index]
-    dst_dims = info.dst_state_dim_per_tensor[dst_index]
+    src_dim_list = getattr(manager.kv_args, "state_dim_per_tensor", None) or ()
+    dst_dim_list = getattr(info, "dst_state_dim_per_tensor", None) or ()
+    if (
+        dst_index is None
+        or not (0 <= mamba_index < len(src_dim_list))
+        or not (0 <= dst_index < len(dst_dim_list))
+    ):
+        raise ValueError("GLM CP PD requires linear state slice metadata")
+    src_dims = src_dim_list[mamba_index]
+    dst_dims = dst_dim_list[dst_index]
     if not src_dims or not dst_dims:
         raise ValueError("GLM CP PD requires linear state slice metadata")
     if manager.attn_cp_rank != 0:

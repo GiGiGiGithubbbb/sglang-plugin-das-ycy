@@ -5,12 +5,10 @@ from sglang.srt.runtime_context import get_server_args
 from sglang.srt.configs.model_config import get_dsa_index_kpool
 from sglang.srt.environ import envs
 from sglang.srt.utils import is_cuda
-from hcu_sglang.utils.detection import is_hcu
+from hcu_sglang.utils.detection import get_gcn_arch, is_hcu
 
 
 def is_glm5_next_hcu(config) -> bool:
-    from hcu_sglang.utils.detection import is_hcu
-
     config = getattr(config, "text_config", config)
     return is_hcu() and getattr(config, "model_type", "") in (
         "glm5_next",
@@ -114,4 +112,17 @@ def should_remap_pd_dsa_seed_to_local_slots(
         and not server_args.enable_hisparse
         and server_args.attn_cp_size == 1
         and not hcu_glm5_no_kpool
+    )
+
+
+def uses_glm5_flash_int4_kpool(server_args, hf_config) -> bool:
+    config = getattr(hf_config, "text_config", None) or hf_config
+    return (
+        is_glm5_next_hcu(config)
+        and getattr(config, "hidden_size", None) == 4096
+        and getattr(config, "n_routed_experts", None) == 288
+        and getattr(config, "qk_rope_head_dim", None) == 0
+        and get_dsa_index_kpool(config) == 4
+        and server_args.quantization == "slimquant_w4a8"
+        and get_gcn_arch().split(":", 1)[0] == "gfx936"
     )

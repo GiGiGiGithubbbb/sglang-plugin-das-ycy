@@ -536,7 +536,11 @@ def around_init(original, pool, *args, **kwargs):
     from hcu_sglang.layers.attention.linear.kda_deferred import initialize_pool
 
     _METHODS['__init__'](pool, *args, **kwargs)
-    initialize_pool(pool)
+    initialize_pool(
+        pool,
+        speculative_num_draft_tokens=kwargs.get("speculative_num_draft_tokens"),
+        speculative_eagle_topk=kwargs.get("speculative_eagle_topk"),
+    )
 
 
 def around_should_fuse_slot_ops(original, pool):

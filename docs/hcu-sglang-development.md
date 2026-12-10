@@ -69,6 +69,8 @@ MiniMax-M3 本轮非 PD 验证入口与修复范围见 [验证记录](minimax-m3
 - [2026-12-09 GLM-5.3 Flash FP8 同步 release/sglang_v0.5.22](#2026-12-09-glm-53-flash-fp8-同步-releasesglang_v0522)
 - [2026-12-10 Qwen4-35B VERIFY MoE 路由五合一](#2026-12-10-qwen4-35b-verify-moe-路由五合一)
 - [2026-12-10 GLM-5.3 W4A8 21 笔全链路优化与 PD/CP 修复同步](#2026-12-10-glm-53-w4a8-21-笔全链路优化与-pdcp-修复同步)
+- [2026-12-10 GLM-5.3 Flash FP8 线性变基同步与 Prefill 超时日志修复](#2026-12-10-glm-53-flash-fp8-线性变基同步与-prefill-超时日志修复)
+- [2026-12-10 GLM-5.3 Flash FP8 0.5.18 对齐与评审缺陷修复](#2026-12-10-glm-53-flash-fp8-0518-对齐与评审缺陷修复)
 - [附录：布局、操作方式与汇总](#附录布局操作方式与汇总)
 
 两份早期独立开发记录已全文收录。历史结果不代表当前代码已重新验证。
@@ -7936,3 +7938,80 @@ nmz26 / gfx938 / Python 3.12 / Torch 2.13.0 / HIP 7.2.26365 实际结果：
 本轮未重新运行完整模型生成、正式准确率或性能。2026-12-07 的 Channel-FP8
 IFB 结果保留为历史组合证据，不作为本次最新基点的性能验收；组件通过也不
 外推为 BF16/EAGLE3 整模或真实 PD 通过。
+## 2026-12-10 GLM-5.3 Flash FP8 0.5.18 对齐与评审缺陷修复
+
+基于 `release/sglang_v0.5.22`（`61e6930`，承接 `#138`），对照 `0.5.18` 参考源码与 `#138` 评审意见完成以下收敛对齐与边界修复（零 `hcu_ops`、零新增运行时注释/`noqa`、不破坏官方非 HCU 宿主行为）：
+
+1. **KDA TileLang Verify 与 Defer Commit 补全**
+   - [kda_backend.py](../hcu_sglang/layers/attention/linear/kda_backend.py)：在 `_KdaMethods` 上补齐 `init_cuda_graph_state` 与 `_precompile_tilelang_verify` 并注册到 `KDAAttnBackend`，使用 `hcu_sglang` 自有 `kda_tilelang_verify.precompile`。
+   - [kda_deferred.py](../hcu_sglang/layers/attention/linear/kda_deferred.py) 与 [mamba_pool.py](../hcu_sglang/mem_cache/mamba_pool.py)：`around_forward_raw` 刷新覆盖 `MIXED` 等非 `TARGET_VERIFY`/非 `IDLE` 前向；`initialize_pool` 与 `around_init` 校验 `use_hcu_kda_replayssm`、`SGLANG_KDA_USE_TILELANG_VERIFY`、`topk == 1` 与 `2 <= draft_tokens <= 8`。
+   - [kda_hcu.py](../hcu_sglang/layers/attention/linear/kda_hcu.py)：独立开启 `SGLANG_KDA_USE_TILELANG_VERIFY=1`（未启用 Defer Commit）时同样优先走 `tilelang_target_verify_or_none(..., replayssm_pending=None)` 并在返回 `None` 时回退 Triton。
+   - [server_args_hooks.py](../hcu_sglang/server_args_hooks.py)：启动解析校验 `SGLANG_KDA_REPLAYSSM_DEFER_COMMIT=1` 所需启动开关与参数约束。
+2. **DSA KPool / Draft Extend / Disagg 缺陷修复**
+   - [current_dsa/backend.py](../hcu_sglang/layers/attention/current_dsa/backend.py)：补记 `_hcu_kpool_fp8`，在 `null`/IFB `MIXED` 走 `flashmla_sparse` 时覆盖 64/128 列对齐填充与 `topk_length=None` 语义，禁止 `dsa_index_kpool > 1` 误开 `skip_reused_topk_sort`，并在 `init_forward_metadata` 的 eager `DRAFT_EXTEND_V2` 路径同步 64 对齐 `dsa_cache_seqlens_int32`。
+   - [current_dsa/__init__.py](../hcu_sglang/layers/attention/current_dsa/__init__.py)：补充 `vp_size(args) == 1` 门控，防止提前初始化阶段漏判 VP 大小。
+   - [current_dsa/indexer.py](../hcu_sglang/layers/attention/current_dsa/indexer.py)：补充 `_lightop_ragged_mqa_key` 处理 `LIGHTOP_MQA_LOGITS_BETA=1` 下的 `(T, 1, D)` key squeeze。
+   - [disaggregation_glm5.py](../hcu_sglang/disaggregation_glm5.py)：补充 `dst_index` 与 `state_dim_per_tensor` / `dst_state_dim_per_tensor` 越界及 `None` 检查。
+3. **多模态 `glm5next` P1 修复与策略清理**
+   - [glm5_next_policy.py](../hcu_sglang/glm5_next_policy.py)：移除 `is_glm5_next_hcu` 内重复局部导入 `is_hcu`。
+   - [image_processing_glm5next.py](../hcu_sglang/multimodal/glm5next/image_processing_glm5next.py)：Fast 处理器补 `patch_expand_factor = None`；慢速 `_preprocess`/`preprocess`/`get_number_of_image_patches` 补齐 `patch_expand_factor` 透传、逐图尺寸读取、`images_kwargs=None` 防护与局部 `min_image_tokens`/`max_image_tokens` 使用。
+   - [video_processing_glm5next.py](../hcu_sglang/multimodal/glm5next/video_processing_glm5next.py)：修复 `sample_frames` 的 `fps<=0`/`total_frames<=0`/`target_fps`/`max_frames`/`temporal_patch_size`/空列表边界，修复时间补帧重复次数公式为 `temporal_patch_size - (patches.shape[1] % temporal_patch_size)`。
+   - [processing_glm5next.py](../hcu_sglang/multimodal/glm5next/processing_glm5next.py)：补全 `Glm5nextImagesKwargs` 字段，防护 `video_metadata` / `timestamps` / `text=None` 与 `_get_num_multimodal_tokens` 共享默认字典就地修改及 `merge_size` 未初始化问题。
+4. **明确暂缓项（不硬写进插件）**
+   - `SGLANG_HCU_SPEC_ASYNC_SCHEDULING`（依赖 fork 内部 `FutureMap.resolve_seq_lens_cpu` 与 `Scheduler.run_batch` 帧中插桩，当前 `0.5.22` 保持 `needs_cpu_seq_lens=False`）；
+   - `SGLANG_USE_HICACHE_OPTIMIZATION_KERNEL`（依赖 `adapter-das` `sgl_kernel.kvcacheio` 导出 `*_mla_lf_lf_*_hcu`）；
+   - `SGLANG_DSA_KPOOL_LIGHTOP_TOPK` 独立 Hook 与 `SGLANG_ENCODER_GLM_VIDEO_DECODE_WORKERS` / `SGLANG_VLM_MAX_*_PER_VIT`（待对应官方 `0.5.22` 容器内宿主演进对齐后再核对签名启用）。
+
+本次本地离线验证完成 `ci/l0_gate.py`、`git diff --check`、`py_compile` 与定向离线单测（含 `test_generated_source_comments.py`、`test_glm53_flash_fp8_kpool_prefill.py`、`test_glm5next_processor_compat.py` 等）；真实 HCU GPU 端到端推理与多模态视频处理待在 `0.5.22` 容器实机复验。
+## 2026-12-10 Kimi-K3 W4A8 适配 SGLang 0.5.22
+
+- **MoE 与 JIT**。DeepEP 的 masked 和 contiguous HIPC 路径分别调用 LightOp 的 SiTU 激活量化接口，传入检查点配置的 alpha 和截断值。SiLU 继续使用原有实现。HCU 编译 SiTU 时使用插件已提供的头文件。
+- **权重加载**。当量化配置仅跳过融合 Q/K/V/G 投影中的 G 时，Q/K/V 按注意力 TP 分片加载 INT8 权重及逐通道尺度，G 保留浮点权重。前向按原投影顺序拼接结果。
+- **KDA 与 DSPARK**。Kimi-K3 传入 beta logits。普通 prefill 中，满足 FlashKDA 条件时传原始 logits，回退到 chunk KDA 时传 sigmoid 后的 beta。Triton verify 按 token 维推进四维门控张量。HCU MLA 从投机解码运行时配置读取草稿 token 数。
+
+服务验证使用 Kimi-K3-Channel-W4A8-INT4-W8A8-INT8、DSPARK、四节点共 16 张 HCU，以及 adapter `060260a` 和以 plugin `e0847c1` 为基线的工作树。关闭 thinking 后，开放式和限定两句话的中文公司介绍均返回完整正文，结束原因为 `stop`。四维门控和展平门控的 8-token verify 对照中，最大绝对误差由 0.15283203125 降为 0。变基后的整模型复测、HumanEval、GSM8K、MATH-500 及与 0.5.18 的精度对齐仍待验证。
+## 2026-12-03：Flash SlimQuant INT4 独立增量
+
+本候选基于 [FP8 公共基础 PR #138](https://github.com/HYGON-AI/sglang-plugin-das/pull/138) 的 `3d402a64ae16d865f1971e147cbd128747a9f69e`，从 shared 的 `db9e1c3` 提取 INT4 量化、KPool 与 NextN 接线。先以该公共基础分支为评审目标；待基础合入官方 `release/sglang_v0.5.22` 后再更新候选并调整目标。未重复引入 FP8 多模态、MHC、KDA、tokenizer 并发、Transformers 或导览工具修改；也未包含独立 MegaMoE 和 W4A8 eager prefill 优化。
+
+运行时增量包括 SlimQuant 混合量化 metadata、权重转换及在线更新拒绝、Encode/NextN 转换前筛选、DeepEP HIPC 和 NextN W8A8 权重准备、gfx936 压缩 KPool INT8 读写与层归属，以及逻辑页、物理索引页和容量的一致计算。INT4 权重量化仍可使用 FP8 KV 缓存；共享 `deepep_fp8.py` 入口中的新增逻辑只负责识别 SlimQuant HIPC 方法，不改变 FP8 GEMM 路径。
+
+新版 #138 的 FP8 RAGGED prefill 与 INT4 稀疏路由在同一 backend 中整合，保留既有 FP8 门控、metadata 和索引对齐；INT4 稀疏 guard 放行仅限匹配的 prefill/FlashMLA 路径，其余委托有效原实现。KPool writer/indexer 按实际池格式分派，普通池与分层池使用同一格式判定。
+
+本轮 Python 3.12.15 的 18 项 CPU 回归通过：6 项权重筛选、5 项页策略、7 项路由和池格式选择，覆盖原有 FP8 路由及非 INT4 回退。实际源码中的 INT4 prefill guard 在 decode 和其他后端上仍会委托原 guard。L0（801 份 Python 文件、8 项 Skill）、差异空白和导览快照检查通过。FP8 metadata、top-k 与 prefill 选择、索引 padding 的四个实际方法相对 #138 保持 AST 一致。未修改工具，未重跑先前未通过的 Windows 全量测试套件。
+
+本机缺少 Torch 等配套依赖，连接 bw47 的 SSH 被远端关闭，本轮未重跑需要真实 Torch/SGLang 的 SlimQuant metadata/review 与 FP8 Prefill 完整 CPU 用例。新分支 GPU、Graph、服务、精度和性能均待复验，历史 shared 启动结果不作为本候选验收。浏览器导览渲染、交互与窄屏布局也未验收；CLI 检查不能替代该项。
+
+
+## 2026-12-10 GLM-5.3 Flash INT4 增量同步官方 FP8 基线
+
+以已合入 #138、#237 的官方 `release/sglang_v0.5.22`（`d2f1eda`）为新基线，仅迁移原 INT4 独立提交 `4c8c1d0`。范围为 SlimQuant 混合量化 metadata 与权重转换、Encode/NextN 权重筛选、DeepEP HIPC 与 NextN W8A8 准备、gfx936 KPool INT8 读写和页容量策略。FP8 多模态、MHC、KDA 与 Transformers 文档常量兼容修复已由 #138 提供，本增量不重复提交；#237 的 LightOp、PD/CP/LayerSplit 和 TopK 等改动保留在基线，本增量不额外引入后续性能优化。
+
+同步时保留官方 NUMA、DSPARK VP、draft prefill plan 与 GLM53 prefill CP 注册，增加 SlimQuant 注册完成标记；Hook 契约清单保留官方新增目标并补充 INT4 目标。导览快照沿用当前官方基线，候选文档的临时导览单独重建和检查。
+
+本轮 Windows / Python 3.12.15 执行 GLM5Next 回归 78 项，其中 20 项通过、58 项因缺少真实 Transformers/torchvision 依赖跳过；通过项含 18 项 INT4 权重筛选、页策略、KPool 路由及非 INT4 回退回归，以及两项 Transformers 文档常量兼容用例。L0 结构门禁通过（1,039 份 Python 文件、8 项 Skill）。本地没有 Torch 与 HCU 运行环境，依赖真实 Torch/SGLang 的 SlimQuant metadata/review 和 FP8 prefill 用例、新基线 GPU/Graph/EPD/精度/性能未复验，历史测试不作为本次验收。
+
+全库 unittest 在候选分支运行 440 项，有 5 项失败、45 项错误和 109 项跳过，新增 18 项 INT4 回归全部通过。官方基线对照跳过了先前长时间停滞的 `GenerationValidationTests.test_cli_preserves_raw_response_and_reports_its_hash` 工具用例，该用例在候选分支通过；其余失败与错误标识另行对照记录。新基线新增的 Mooncake `_has_external_kv_failure` 用例错误在原样官方源码中也能复现。本环境全库测试未通过。临时导览重建及快照检查通过，浏览器渲染、交互和窄屏布局未验收。
+
+### PR #242：同步 #241、#240 后解决 KPool 对齐冲突
+
+将 INT4 候选变基至官方 `f1f5c06`，保留 #241 的 KPool 64/128 对齐选择、FP8 prefill 门控、draft extend 对齐和 sorted-topk 限制，以及 #240 的 Kimi 改动。冲突位于 `current_dsa/backend.py` 的稀疏 FlashMLA 索引补齐段；删除 INT4 已被上游覆盖的补齐参数和调用参数，复用当前官方统一实现，保留 INT4 prefill 路由和缓存格式选择。`_forward_flashmla_sparse` 方法与此官方基线 AST 一致。重新运行 GLM5Next 回归 78 项，20 项通过、58 项因缺少真实依赖跳过；本次未重跑全库及 GPU/Graph/EPD 验证，前述全库数字仅对应上一轮基线。
+
+### PR #242：修复 SlimQuant CPU 脚本依赖并补充独立执行证据
+
+维护者指出 `slimquant_metadata_cpu.py` 抽取 `around_get_all_weights` 时遗漏同一全局命名空间中的 `_select_glm5next_weights`。`slimquant_review_cpu.py` 开头通过 `runpy` 执行 metadata 脚本，因此也在此前置步骤失败。本次在抽取 converter 前，将真实 helper 抽入同一 namespace，不使用空实现替代权重筛选；源码读取显式采用 UTF-8。
+
+Windows / Python 3.12.15 / CPU Torch `2.6.0+cpu`，配合已有 SGLang 0.5.22 源码快照独立执行两脚本。旧版先复现 `_select_glm5next_weights` 的 `NameError`（退出码 1）；修复后 metadata 和 review 均退出 0。metadata 覆盖混合量化 metadata、名称 mapper、原生 INT8 构造、ignore 规则、MTP/HIPC 选择与加载转换；review 覆盖旧权重修复后输出从 4 变为 1、权重/scale 两种顺序、专家保留、缺失配对拒绝、实际源码 Hook 接线与在线更新修改前拒绝。这里使用真实 CPU Torch 运算，并从 SGLang 源码抽取方法、装配受控 stub；没有运行整套 SGLang 服务或 GPU 算子。
+
+新增 `tests/test_slimquant_cpu_entrypoints.py`，使两个脚本的独立执行进入 unittest discovery；缺少 Torch 或 `SGLANG_SOURCE_ROOT` 时明确跳过。先前全库 440/422 统计未包含这两个 runtime 脚本；两项 Transformers 文档常量兼容用例是另外两项测试，不替代 SlimQuant 验证。复现命令如下，源码路径由执行环境指定：
+
+```bash
+export SGLANG_SOURCE_ROOT=/path/to/sglang-0.5.22
+python tests/runtime/slimquant_metadata_cpu.py
+python tests/runtime/slimquant_review_cpu.py
+python -m unittest discover -s tests -p test_slimquant_cpu_entrypoints.py -v
+```
+
+本次未重新运行全库测试或 GPU/Graph/EPD/精度/性能验收，前述历史全库数字保持原有基线边界。
+
+新增两个入口用例在上述真实 CPU Torch 环境均通过；无 Torch 的解释器中两项均明确跳过。GLM5Next 回归 78 项仍为 20 项通过、58 项跳过，L0 通过（1,042 份 Python 文件、8 项 Skill），差异空白检查通过。

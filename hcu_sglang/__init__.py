@@ -7,6 +7,8 @@ logger = logging.getLogger(__name__)
 
 def register() -> None:
     """Entry point for sglang.srt.plugins (called by load_plugins)."""
+    global _slimquant_provider_ready
+    _slimquant_provider_ready = False
     from hcu_sglang import hook_guard
 
     hook_guard.install()
@@ -293,4 +295,5 @@ def register() -> None:
     from hcu_sglang import draft_prefill_plan, glm53_prefill_cp
     draft_prefill_plan.register_hooks()
     glm53_prefill_cp.register_hooks()
+    _slimquant_provider_ready = True
     logger.info("[hcu_sglang] optimization hooks registered")

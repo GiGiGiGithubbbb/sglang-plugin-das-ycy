@@ -836,6 +836,8 @@
     "sglang.srt.models.qwen3_5_mtp.Qwen3_5ForCausalLMMTP.__init__",
     "sglang.srt.models.qwen3_moe.Qwen3MoeAttention.apply_qk_norm_rope",
     "sglang.srt.models.qwen4_exp.Qwen4ExpAttentionDecoderLayer._prepare_qkv_gate",
+    "sglang.srt.models.qwen4_exp.Qwen4ExpAttentionDecoderLayer.self_attention",
+    "sglang.srt.model_executor.model_runner.ModelRunner.alloc_memory_pool",
     "sglang.srt.models.qwen4_exp.Qwen4ExpForConditionalGeneration.forward",
     "sglang.srt.models.qwen4_exp.Qwen4ExpForConditionalGeneration.load_weights",
     "sglang.srt.models.qwen4_exp.Qwen4ExpLayerExtensionMixin._run_ffn_stage",

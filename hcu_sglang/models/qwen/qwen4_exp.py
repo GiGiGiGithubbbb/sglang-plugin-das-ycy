@@ -229,7 +229,14 @@ def around_model_forward(original, model, input_ids, positions, forward_batch, *
     state = {"mixer": model.hyper_connection_mixer, "snapshot": None}
     token = _hc_snapshot.set(state)
     try:
-        result = original(model, input_ids, positions, forward_batch, *args, **kwargs)
+        if (getattr(model, "_hcu_qwen4_verify_share_pages", False)
+                and forward_batch.forward_mode.is_target_verify()):
+            from hcu_sglang.models.qwen.qwen4_verify_attention import verify_page_scope
+
+            with verify_page_scope():
+                result = original(model, input_ids, positions, forward_batch, *args, **kwargs)
+        else:
+            result = original(model, input_ids, positions, forward_batch, *args, **kwargs)
         if state["snapshot"] is None:
             return result
         return result[0], state["snapshot"]
@@ -330,10 +337,12 @@ def register_hooks():
     from hcu_sglang.models.qwen import ple, qsa, qsa_kv, qsa_prefill, qsa_select, qsa_tuning, qsa_tp_rows, qwen4_exp_mtp, fla_prefill, hc_mix, state_scatter
     from sglang.srt.plugins.hook_registry import HookRegistry, HookType
     from hcu_sglang.models.qwen import ple_activation, qsa_mtp_ring, qwen4_kv_fp4
+    from hcu_sglang.models.qwen import qwen4_verify_attention
     from hcu_sglang.models.qwen import qwen4_single_stream
     qwen4_single_stream.register_hooks()
     qsa_mtp_ring.register_hooks()
     qwen4_kv_fp4.register_hooks()
+    qwen4_verify_attention.register_hooks()
     def register(target, fn, kind=HookType.AROUND):
         HookRegistry.register(target, fn, kind)
     register("sglang.srt.layers.hyperconnection.fused_hc_mix", hc_mix.around_fused_hc_mix)

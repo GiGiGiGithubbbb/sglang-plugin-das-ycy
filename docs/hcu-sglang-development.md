@@ -8063,5 +8063,5 @@ Draft 捕图。算术 9/9、并发数列 16/16。8 条长文检索在上限 1024
 
 - 在 SGLang 1.0.0、Torch 2.13.0 的部署容器中使用上述 Adapter/Plugin 源码，CPU 测试隐藏设备且模拟 buffer factory。未修复上游的公共入口确实调用 CUDA 工厂；修复后两项测试通过，断言 HCU 工厂收到 `runtime=megamoe`、`quant_mode=w4a8` 和 routed6/shared1 的 topk7。
 - 相同组合下 `v4_execution_current.py` 10 项、`v4_defaults_cpu.py` 10 项、`hcu_mega_compat.py` 4 项通过。项目隔离的四项 CPU 接口回归覆盖 EPLB padding、HashTopK 共享槽、Indexer 实参和 SWA slot 原样透传，全部通过。
-- 另以四进程 CPU Gloo 验证 Plugin 注册后保留原生 DP shutdown/drain 路径，DP4、DP2/CP2、WORLD reduce 及 scheduler 回调均通过，metadata 宽度为 13。该验证不等同于 DCU CP8/EP8/PP2 推理验证。
-- 两节点显卡仍被其他进程占用；本次尚未运行完整权重启动、DCU buffer 分配、生成或模型 HumanEval，不能据 CPU/源码检查宣称精度和性能通过。保留服务与真实权重占卡的后续验证条件。
+- 另以四进程 CPU Gloo 验证 Plugin 注册后保留原生 DP shutdown/drain 路径，DP4、DP2/CP2、WORLD reduce 及 scheduler 回调均通过，metadata 宽度为 13。该验证不等同于 HCU CP8/EP8/PP2 推理验证。
+- 两节点显卡仍被其他进程占用；本次尚未运行完整权重启动、HCU buffer 分配、生成或模型 HumanEval，不能据 CPU/源码检查宣称精度和性能通过。保留服务与真实权重占卡的后续验证条件。

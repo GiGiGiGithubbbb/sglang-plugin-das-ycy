@@ -1,3 +1,6 @@
+# Copyright (c) 2026 Hygon Information Technology Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+
 from types import SimpleNamespace as S
 import unittest
 from unittest.mock import Mock, patch
